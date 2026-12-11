@@ -10,6 +10,16 @@
 - **多连接 API 管理 & 本地记忆**：支持在设置页点击按钮一键添加多个连接（**OpenAI、DeepSeek、Claude 原生协议、Gemini、OpenRouter、硅基流动、本地 Ollama、自定义**），可分别指定「日常聊天模型」和「👁️ 点击眼睛看屏模型」，API Key 与分层记忆（私密 / 公开）全部留在手机本地，并带每日调用上限防烧钱。
 - **两个人互相串门（零服务器隐私版）**：一键复制只含公开信息的「串门名片」发给朋友，带自家这位去对方双层小屋串门、听她回来讲见闻、带回伴手礼并在一楼茶几上摆出礼物盒，再把「回访纸条」发回给对方。
 
+## 截图
+
+| 双层小屋 | 桌面陪伴 | 角色卡 |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/room.jpg" width="260" alt="可旋转的双层小屋，她在一楼客厅"> | <img src="docs/screenshots/desktop.jpg" width="260" alt="她站在手机桌面上，头顶冒出对话气泡"> | <img src="docs/screenshots/character.jpg" width="260" alt="设置页的角色卡：五个角色和多种画风"> |
+
+## 下载
+
+在 [Releases](https://github.com/changle9801-cloud/nookling-phone/releases) 下载最新的 APK，直接安装即可（需要 Android 8.0 及以上）。
+
 ## 代码结构
 
 | 文件 | 做什么 |
