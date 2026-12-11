@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="eye_service_label">小窝 · 眼睛看屏</string>
+    <string name="eye_service_desc">仅在你主动点击桌宠头上的「眼睛」图标或开启看屏互动时截取当前一帧画面，发给你自己配置的模型接口用于聊天。不读取输入框文字，不后台录屏，截图不落盘。</string>
+    <string name="tile_summon_label">呼唤小窝</string>
+    <string name="notify_service_label">小窝 · 消息敲屏提醒</string>
+</resources>

@@ -1,0 +1,534 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>小家</title>
+  <style>
+    :root {
+      --ink: #3b3127;
+      --soft: #7a6a5b;
+      --who: #c98b5b;
+      --accent: #7f63d8;
+      --paper: rgba(255, 251, 244, 0.92);
+      --sheet: rgba(255, 251, 244, 0.97);
+      --card: #f8f1e6;
+      --border: rgba(80, 60, 40, 0.16);
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; height: 100%; overflow: hidden; background: #f2e8d9; color: var(--ink);
+      font: 15px/1.5 system-ui, "PingFang SC", "Microsoft YaHei UI", sans-serif;
+      user-select: none; -webkit-tap-highlight-color: transparent;
+      transition: background 0.6s ease, color 0.4s ease;
+    }
+    body.night {
+      --ink: #f6efe4;
+      --soft: #c7b9a8;
+      --paper: rgba(42, 36, 48, 0.88);
+      --sheet: rgba(34, 30, 42, 0.96);
+      --card: rgba(255, 255, 255, 0.08);
+      --border: rgba(255, 236, 210, 0.16);
+      background: #23202a;
+    }
+    #stage { position: absolute; inset: 0; touch-action: none; }
+    #stage canvas { display: block; }
+
+    header {
+      position: absolute; left: 0; right: 0; top: 0;
+      padding: calc(env(safe-area-inset-top) + 12px) 14px 0;
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;
+      pointer-events: none; z-index: 6;
+    }
+    .who-box { pointer-events: auto; min-width: 0; flex: 1; }
+    .name-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    header b { display: inline-block; font-size: 20px; line-height: 1.2; }
+    header span#doing { display: block; font-size: 12.5px; color: var(--soft); margin-top: 2px; }
+
+    .pill-btn {
+      border: 1px solid var(--border); background: var(--paper); color: var(--ink);
+      border-radius: 999px; padding: 3px 9px; font: 11.5px/1.25 system-ui, sans-serif; font-weight: 600;
+      box-shadow: 0 2px 8px rgba(40, 26, 12, 0.08); cursor: pointer;
+    }
+    #coin-pill {
+      background: linear-gradient(135deg, #fff5dc, #ffe7b8);
+      color: #824d18; border-color: rgba(212, 146, 42, 0.45);
+    }
+    body.night #coin-pill {
+      background: linear-gradient(135deg, rgba(255, 214, 120, 0.25), rgba(212, 146, 42, 0.3));
+      color: #ffe29a; border-color: rgba(255, 214, 120, 0.45);
+    }
+
+    #visit-tag, #mem-peek {
+      display: none; margin-top: 4px; padding: 2px 8px; border-radius: 999px;
+      background: rgba(201, 139, 91, 0.20); color: #8c552b; font-size: 11.5px;
+      max-width: 54vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    body.night #visit-tag { color: #f6cba0; background: rgba(201, 139, 91, 0.28); }
+    #mem-peek { background: var(--paper); color: var(--soft); border: 1px solid var(--border); cursor: pointer; }
+    #visit-tag.show, #mem-peek.show { display: inline-block; }
+
+    .top-right {
+      pointer-events: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
+    }
+    .floors {
+      display: flex; gap: 3px; padding: 3px;
+      background: var(--paper); border: 1px solid var(--border); border-radius: 999px;
+      box-shadow: 0 4px 14px rgba(60, 40, 20, 0.08);
+    }
+    .floors button {
+      border: 0; background: transparent; color: var(--soft); font: 11.5px/1 system-ui, sans-serif;
+      padding: 6px 9px; border-radius: 999px; font-weight: 600;
+    }
+    .floors button.on { background: var(--who); color: #fff; }
+    .mini-tools { display: flex; gap: 5px; }
+    .mini-tools button {
+      border: 1px solid var(--border); background: var(--paper); color: var(--ink);
+      border-radius: 999px; padding: 4px 9px; font: 11.5px/1.2 system-ui, sans-serif; font-weight: 600;
+      box-shadow: 0 2px 8px rgba(40, 26, 12, 0.07);
+    }
+
+    /* Live Focus Timer floating pill */
+    #focus-pill {
+      position: absolute; left: 50%; top: calc(env(safe-area-inset-top) + 92px);
+      transform: translateX(-50%); z-index: 8;
+      display: none; align-items: center; gap: 8px;
+      padding: 6px 13px; border-radius: 999px;
+      background: linear-gradient(135deg, rgba(255, 248, 236, 0.96), rgba(255, 236, 214, 0.96));
+      border: 1.5px solid rgba(201, 139, 91, 0.55); color: #5b3719;
+      box-shadow: 0 6px 20px rgba(60, 35, 15, 0.16);
+      font-size: 13px; font-weight: 700; white-space: nowrap;
+    }
+    body.night #focus-pill {
+      background: rgba(48, 40, 62, 0.94); color: #ffe6c4; border-color: rgba(255, 206, 146, 0.45);
+    }
+    #focus-pill.show { display: flex; }
+    #focus-pill button {
+      border: 0; background: rgba(140, 82, 40, 0.14); color: inherit;
+      border-radius: 999px; padding: 2px 8px; font-size: 11.5px; font-weight: 600;
+    }
+
+    /* Toast & Gesture hint */
+    #hint, #toast {
+      position: absolute; left: 50%; transform: translateX(-50%);
+      padding: 6px 13px; border-radius: 999px; font-size: 12px; font-weight: 500;
+      pointer-events: none; opacity: 0; transition: opacity 0.35s ease;
+      max-width: 88vw; text-align: center; z-index: 26;
+    }
+    #hint { bottom: calc(env(safe-area-inset-bottom) + 84px); background: rgba(59, 49, 39, 0.68); color: #fffaf2; }
+    #toast { bottom: calc(env(safe-area-inset-bottom) + 124px); background: rgba(45, 34, 28, 0.88); color: #fff8ee; box-shadow: 0 6px 18px rgba(0,0,0,0.22); }
+    #hint.show, #toast.show { opacity: 1; }
+
+    #wait {
+      position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%);
+      color: var(--soft); background: var(--paper); padding: 10px 18px; border-radius: 14px;
+      border: 1px solid var(--border); z-index: 10;
+    }
+    #wait[hidden] { display: none; }
+
+    footer {
+      position: absolute; left: 0; right: 0; bottom: 0;
+      display: flex; align-items: flex-end; gap: 6px; justify-content: center;
+      padding: 0 10px calc(env(safe-area-inset-bottom) + 14px); z-index: 6;
+    }
+    footer button {
+      flex: 1; max-width: 72px; padding: 7px 2px 6px; border-radius: 14px;
+      border: 1px solid var(--border); background: var(--paper); color: var(--ink);
+      font: 11px/1.15 system-ui, sans-serif; font-weight: 700;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+      box-shadow: 0 4px 12px rgba(60, 40, 20, 0.08); cursor: pointer; white-space: nowrap;
+    }
+    footer button .f-ico { font-size: 16px; line-height: 1.1; }
+    footer button.hero-summon {
+      flex: 0 0 auto; max-width: none; width: auto;
+      position: relative; margin: 0 2px;
+      padding: 4px 12px 4px 5px; border-radius: 999px;
+      border: 2px solid rgba(255, 246, 232, 0.92);
+      background: linear-gradient(135deg, #dd8e56, #be6b37);
+      color: #fff;
+      display: flex; flex-direction: row; align-items: center; gap: 7px;
+      box-shadow: 0 8px 22px rgba(190, 107, 55, 0.42), 0 0 0 3px rgba(212, 136, 84, 0.22);
+      transform: translateY(-3px);
+      transition: transform 0.14s ease, box-shadow 0.16s ease;
+    }
+    footer button.hero-summon:active { transform: translateY(-2px) scale(0.96); }
+    .hero-avatar-wrap {
+      position: relative; width: 42px; height: 42px; flex: 0 0 42px;
+      border-radius: 999px; padding: 2px;
+      background: linear-gradient(135deg, #fff8ec, #ffe1b5);
+      box-shadow: 0 2px 8px rgba(80, 40, 10, 0.24);
+    }
+    .hero-avatar-wrap img {
+      width: 100%; height: 100%; border-radius: 999px; object-fit: cover; display: block;
+    }
+    .hero-live-dot {
+      position: absolute; right: -1px; bottom: -1px; width: 11px; height: 11px;
+      border-radius: 999px; background: #4cd97b; border: 2px solid #fff;
+      display: none;
+    }
+    .hero-summon.live .hero-live-dot { display: block; }
+    .hero-txt { display: flex; flex-direction: column; align-items: flex-start; text-align: left; }
+    .hero-txt b { font-size: 13.5px; line-height: 1.15; letter-spacing: 0.2px; }
+    .hero-txt small { font-size: 10px; opacity: 0.88; font-weight: 500; margin-top: 1px; }
+
+    /* Shared bottom sheet / drawer styling */
+    .sheet {
+      position: absolute; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 12px);
+      max-width: 460px; margin: 0 auto; max-height: 68vh;
+      display: flex; flex-direction: column;
+      background: var(--sheet); color: var(--ink);
+      border: 1px solid var(--border); border-radius: 22px;
+      box-shadow: 0 14px 38px rgba(35, 22, 10, 0.24); backdrop-filter: blur(12px);
+      transform: translateY(130%); transition: transform 0.24s ease; z-index: 20;
+      overflow: hidden;
+    }
+    .sheet.open { transform: translateY(0); }
+    .sheet-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 12px 15px 9px; border-bottom: 1px solid var(--border);
+    }
+    .sheet-head strong { font-size: 15px; }
+    .sheet-head .close-btn {
+      border: 0; background: rgba(128, 100, 75, 0.14); color: var(--ink);
+      border-radius: 999px; padding: 4px 11px; font-size: 12.5px; font-weight: 600;
+    }
+    .sheet-body {
+      flex: 1; overflow-y: auto; padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px;
+    }
+
+    /* Shop cards */
+    .shop-sec-title { font-size: 12px; font-weight: 700; color: var(--soft); margin-top: 2px; }
+    .shop-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .shop-item {
+      background: var(--card); border: 1px solid var(--border); border-radius: 15px;
+      padding: 10px; display: flex; flex-direction: column; gap: 5px;
+    }
+    .shop-item.active { border-color: var(--who); box-shadow: 0 0 0 1px var(--who) inset; }
+    .shop-top { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+    .shop-icon { font-size: 20px; }
+    .shop-badge {
+      font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+      background: rgba(201, 139, 91, 0.18); color: var(--who);
+    }
+    .shop-item.active .shop-badge { background: var(--who); color: #fff; }
+    .shop-name { font-size: 13.5px; font-weight: 700; }
+    .shop-desc { font-size: 11px; color: var(--soft); line-height: 1.35; flex: 1; }
+    .shop-btn {
+      border: 0; border-radius: 10px; padding: 6px 8px; font-size: 12px; font-weight: 700;
+      background: var(--who); color: #fff; margin-top: 2px;
+    }
+    .shop-btn.owned { background: rgba(128, 100, 75, 0.16); color: var(--ink); }
+    .shop-btn.active-btn { background: rgba(127, 99, 216, 0.16); color: var(--accent); }
+    body.night .shop-btn.active-btn { color: #c8b8ff; background: rgba(160, 136, 255, 0.22); }
+
+    /* Diary journal */
+    .diary-write-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px;
+    }
+    .diary-write-row span { font-size: 12px; color: var(--soft); line-height: 1.4; }
+    .diary-write-btn {
+      border: 0; border-radius: 12px; padding: 8px 12px; background: var(--who); color: #fff;
+      font-size: 12.5px; font-weight: 700; white-space: nowrap;
+    }
+    .diary-write-btn:disabled { opacity: 0.55; }
+    .diary-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 15px;
+      padding: 11px 13px; display: flex; flex-direction: column; gap: 4px;
+    }
+    .diary-card-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .diary-card-head b { font-size: 13.5px; }
+    .diary-card-head small { font-size: 11px; color: var(--soft); }
+    .diary-card p { margin: 2px 0 0; font-size: 13px; line-height: 1.55; white-space: pre-wrap; }
+    .hl-list { font-size: 12px; color: var(--soft); line-height: 1.55; padding: 0 2px; }
+
+    /* Focus presets, Lock toggle & Trophy stats */
+    .focus-lock-card {
+      background: linear-gradient(135deg, rgba(255, 244, 224, 0.92), rgba(255, 234, 206, 0.92));
+      border: 1.5px solid rgba(201, 139, 91, 0.45); border-radius: 15px;
+      padding: 10px 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    body.night .focus-lock-card {
+      background: rgba(201, 139, 91, 0.18); border-color: rgba(255, 202, 144, 0.35);
+    }
+    .focus-lock-card b { display: block; font-size: 13.5px; }
+    .focus-lock-card small { display: block; font-size: 11.5px; color: var(--soft); line-height: 1.4; margin-top: 2px; }
+    .focus-sw { position: relative; width: 44px; height: 26px; flex: 0 0 44px; }
+    .focus-sw input { opacity: 0; width: 0; height: 0; }
+    .focus-sw span {
+      position: absolute; inset: 0; border-radius: 99px; background: rgba(120, 95, 72, 0.28); transition: 0.2s;
+    }
+    .focus-sw span::before {
+      content: ""; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px;
+      border-radius: 50%; background: #fff; transition: 0.2s; box-shadow: 0 1px 4px rgba(0,0,0,0.2);
+    }
+    .focus-sw input:checked + span { background: var(--who); }
+    .focus-sw input:checked + span::before { transform: translateX(18px); }
+    .focus-custom-row {
+      display: flex; gap: 8px; align-items: center;
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 8px 10px;
+    }
+    .focus-custom-row input {
+      width: 66px; border: 1px solid var(--border); border-radius: 10px; padding: 6px 8px;
+      background: #fff; color: var(--ink); font: 14px system-ui, sans-serif; font-weight: 700; text-align: center;
+    }
+    body.night .focus-custom-row input { background: rgba(255,255,255,0.1); color: #fff; }
+    .focus-custom-row button {
+      margin-left: auto; border: 0; border-radius: 11px; padding: 7px 13px;
+      background: var(--who); color: #fff; font-size: 12.5px; font-weight: 700; cursor: pointer;
+    }
+    .focus-wl-btn {
+      border: 1px dashed var(--border); background: transparent; color: var(--soft);
+      border-radius: 12px; padding: 8px 10px; font-size: 12px; font-weight: 600; cursor: pointer; text-align: center;
+    }
+    .preset-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+    .preset-btn {
+      border: 1px solid var(--border); background: var(--card); color: var(--ink);
+      border-radius: 14px; padding: 10px 6px; text-align: center; cursor: pointer;
+    }
+    .preset-btn.hot { border-color: var(--who); background: rgba(201, 139, 91, 0.13); }
+    .preset-btn b { display: block; font-size: 14.5px; }
+    .preset-btn small { display: block; font-size: 10.5px; color: var(--soft); margin-top: 2px; }
+    .stat-row {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 10px 12px; display: flex; justify-content: space-between; align-items: center; font-size: 13px;
+    }
+
+    /* Gift & Chat drawers (upgraded full persisted history chat!) */
+    #chat-drawer { max-height: 78vh; height: 74vh; }
+    .chat-head-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .chat-count-pill {
+      font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+      background: rgba(201, 139, 91, 0.16); color: var(--who); white-space: nowrap;
+    }
+    .chat-head-acts { display: flex; align-items: center; gap: 5px; }
+    .chat-ico-btn {
+      border: 0; background: rgba(128, 100, 75, 0.12); color: var(--ink);
+      border-radius: 999px; padding: 4px 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .chat-search-bar {
+      display: none; padding: 7px 12px; border-bottom: 1px solid var(--border); gap: 6px; align-items: center;
+    }
+    .chat-search-bar.open { display: flex; }
+    .chat-search-bar input {
+      flex: 1; border: 1px solid var(--border); border-radius: 10px; padding: 6px 10px;
+      background: #fff; color: var(--ink); font-size: 13px; outline: none;
+    }
+    body.night .chat-search-bar input { background: rgba(255,255,255,0.08); color: #fff; }
+    .chat-load-more {
+      align-self: center; border: 1px solid var(--border); background: var(--card); color: var(--soft);
+      border-radius: 999px; padding: 4px 12px; font-size: 11.5px; font-weight: 600; cursor: pointer; margin-bottom: 4px;
+    }
+    .chat-day-div {
+      align-self: center; font-size: 11px; font-weight: 700; color: var(--soft);
+      background: rgba(128, 100, 75, 0.10); padding: 2px 10px; border-radius: 999px; margin: 6px 0 2px;
+    }
+    .msg-wrap { display: flex; flex-direction: column; max-width: 85%; }
+    .msg-wrap.user { align-self: flex-end; align-items: flex-end; }
+    .msg-wrap.her { align-self: flex-start; align-items: flex-start; }
+    .msg-meta {
+      font-size: 10px; color: var(--soft); margin-top: 2px; padding: 0 4px; opacity: 0.85;
+    }
+    .gift-item {
+      background: var(--card); border-radius: 12px; padding: 8px 10px;
+      border: 1px solid var(--border); font-size: 12.5px; line-height: 1.45;
+    }
+    .gift-item b { display: block; font-size: 13px; color: var(--who); margin-bottom: 2px; }
+    #chat-log {
+      flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 7px;
+      user-select: text; -webkit-user-select: text; min-height: 150px;
+    }
+    .msg {
+      padding: 8px 12px; border-radius: 14px; font-size: 14px;
+      line-height: 1.48; white-space: pre-wrap; word-break: break-word;
+    }
+    .msg.user { background: var(--who); color: #fff; border-bottom-right-radius: 4px; }
+    .msg.her { background: #fff; border: 1px solid var(--border); border-bottom-left-radius: 4px; }
+    body.night .msg.her { background: rgba(255, 255, 255, 0.1); color: #f5ede2; }
+    .msg.sys { align-self: center; font-size: 12px; color: var(--soft); background: transparent; padding: 2px 6px; }
+    .chat-bar {
+      display: flex; gap: 8px; padding: 8px 10px 10px; border-top: 1px solid var(--border);
+    }
+    .chat-bar input {
+      flex: 1; border: 1px solid var(--border); border-radius: 12px; padding: 9px 12px;
+      background: #fff; color: var(--ink); font: 14px system-ui, sans-serif; outline: none;
+    }
+    body.night .chat-bar input { background: rgba(255, 255, 255, 0.08); color: #fff; }
+    .chat-bar button {
+      border: 0; border-radius: 12px; padding: 0 16px; background: var(--who); color: #fff;
+      font: 14px system-ui, sans-serif; font-weight: 600;
+    }
+    .chat-bar button:disabled { opacity: 0.5; }
+  </style>
+  <script type="importmap">{"imports": {"three": "./vendor/three.module.min.js"}}</script>
+</head>
+<body>
+  <div id="stage"></div>
+
+  <header>
+    <div class="who-box">
+      <div class="name-row">
+        <b id="name">她</b>
+        <button type="button" class="pill-btn" id="coin-pill">⭐ 45</button>
+        <button type="button" class="pill-btn" id="atmo-pill">☀️ 午后</button>
+      </div>
+      <span id="doing">正在进屋…</span>
+      <div><span id="mem-peek"></span></div>
+      <div id="visit-tag"></div>
+    </div>
+    <div class="top-right">
+      <div class="floors" id="floors">
+        <button type="button" data-mode="all" class="on">双层</button>
+        <button type="button" data-mode="f1">1层</button>
+        <button type="button" data-mode="f2">2层</button>
+        <button type="button" data-mode="shell">外壳</button>
+      </div>
+      <div class="mini-tools">
+        <button type="button" id="wardrobe-btn">🎀 穿搭</button>
+        <button type="button" id="memory-btn">📝 记忆</button>
+        <button type="button" id="visit-btn">🎁 串门</button>
+        <button type="button" id="settings">⚙️</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="focus-pill">
+    <span id="focus-pill-text">🍅 专注中 25:00</span>
+    <button type="button" id="focus-stop-btn">提前结束</button>
+  </div>
+
+  <div id="hint">点书桌翻手账 · 点床让她午休 · 点地板溜达 · 单指拖动旋转小家</div>
+  <div id="toast"></div>
+  <div id="wait">正在搭两层小盒子…</div>
+
+  <!-- 1. Home Decoration & Theme Shop -->
+  <section id="shop-sheet" class="sheet" aria-hidden="true">
+    <div class="sheet-head">
+      <strong>🛋️ 装扮小家 · <span id="shop-coins-label">⭐ 0</span></strong>
+      <button type="button" class="close-btn" data-close="shop-sheet">收起</button>
+    </div>
+    <div class="sheet-body">
+      <div class="shop-sec-title">🎨 墙纸与木屋主题</div>
+      <div class="shop-grid" id="shop-themes"></div>
+      <div class="shop-sec-title">✨ 3D 房间摆件（买下即刻摆进屋，可点击互动）</div>
+      <div class="shop-grid" id="shop-decor"></div>
+      <div style="font-size:11.5px;color:var(--soft);text-align:center;">
+        💡 桌面玩看看这边 / 抛零食 / 你问我猜 / 默契二选一 / 躲猫猫 / 井字棋、每日签到、专注番茄钟都会攒星光币！
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. Daily Companion Diary Journal -->
+  <section id="diary-sheet" class="sheet" aria-hidden="true">
+    <div class="sheet-head">
+      <strong id="diary-title">📖 书桌上的陪刷手账</strong>
+      <button type="button" class="close-btn" data-close="diary-sheet">收起</button>
+    </div>
+    <div class="sheet-body">
+      <div class="diary-write-row">
+        <span>根据今天一起刷手机、玩小游戏和聊天记录，让她手写一篇今日手账</span>
+        <button type="button" class="diary-write-btn" id="diary-write-btn">✨ 写今天</button>
+      </div>
+      <div id="diary-highlights" class="hl-list"></div>
+      <div id="diary-list" style="display:flex;flex-direction:column;gap:8px;"></div>
+    </div>
+  </section>
+
+  <!-- 3. Focus Pomodoro & Screen-Lock Supervisor Sheet -->
+  <section id="focus-sheet" class="sheet" aria-hidden="true">
+    <div class="sheet-head">
+      <strong>🔒 专注锁屏 & 书桌陪伴</strong>
+      <button type="button" class="close-btn" data-close="focus-sheet">收起</button>
+    </div>
+    <div class="sheet-body">
+      <div class="focus-lock-card">
+        <div>
+          <b>🔒 开启管手机锁屏监督（防刷手机）</b>
+          <small>倒计时期间若中途打开其他软件，她会立刻跳出来锁屏拦住你：「还没到时间，不能刷手机哦！」</small>
+        </div>
+        <label class="focus-sw"><input type="checkbox" id="sw-focus-lock" checked><span></span></label>
+      </div>
+      <div class="preset-row" id="focus-presets">
+        <button type="button" class="preset-btn" data-min="15"><b>15 分钟</b><small>轻专注 · +16⭐</small></button>
+        <button type="button" class="preset-btn" data-min="25"><b>25 分钟</b><small>经典番茄 · +25⭐</small></button>
+        <button type="button" class="preset-btn hot" data-min="30"><b>30 分钟</b><small>推荐锁机 · +25⭐</small></button>
+        <button type="button" class="preset-btn" data-min="45"><b>45 分钟</b><small>深度投入 · +40⭐</small></button>
+        <button type="button" class="preset-btn" data-min="60"><b>60 分钟</b><small>学霸冲刺 · +40⭐</small></button>
+        <button type="button" class="preset-btn" data-min="1"><b>1 分钟体验</b><small>立刻试锁 · +6⭐</small></button>
+      </div>
+      <div class="focus-custom-row">
+        <span style="font-size:12.5px;font-weight:700;">自定义</span>
+        <input type="number" id="focus-custom-min" min="1" max="180" value="30">
+        <span style="font-size:12.5px;color:var(--soft);">分钟</span>
+        <button type="button" id="focus-custom-start">🔒 开始专注</button>
+      </div>
+      <button type="button" class="focus-wl-btn" id="focus-whitelist-btn">⚙️ 设置专注期间允许放行的白名单软件（电话/闹钟已自动放行）</button>
+      <div class="stat-row">
+        <span>累计专注陪伴</span>
+        <strong id="focus-stats-label">0 次 · 0 分钟</strong>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. Mini-Game Trophy Wall -->
+  <section id="trophy-sheet" class="sheet" aria-hidden="true">
+    <div class="sheet-head">
+      <strong>🏆 小家游戏荣誉角</strong>
+      <button type="button" class="close-btn" data-close="trophy-sheet">收起</button>
+    </div>
+    <div class="sheet-body" id="trophy-body"></div>
+  </section>
+
+  <!-- 5. Souvenir Gift Card -->
+  <section id="gift-card" class="sheet" aria-hidden="true">
+    <div class="sheet-head">
+      <strong>🎁 茶几上的串门伴手礼</strong>
+      <button type="button" class="close-btn" data-close="gift-card">收起</button>
+    </div>
+    <div class="sheet-body" id="gift-list"></div>
+  </section>
+
+  <!-- 6. In-House Chat & Persisted History Drawer -->
+  <section id="chat-drawer" class="sheet" aria-hidden="true">
+    <div class="sheet-head">
+      <div class="chat-head-left">
+        <strong id="chat-title">在屋里和她聊聊</strong>
+        <span class="chat-count-pill" id="chat-count-pill">0 条</span>
+      </div>
+      <div class="chat-head-acts">
+        <button type="button" class="chat-ico-btn" id="chat-search-toggle">🔍</button>
+        <button type="button" class="chat-ico-btn" id="chat-clear-btn">🗑️</button>
+        <button type="button" class="close-btn" data-close="chat-drawer">收起</button>
+      </div>
+    </div>
+    <div class="chat-search-bar" id="chat-search-bar">
+      <input type="search" id="chat-search-input" placeholder="搜索历史对话关键词或软件名…">
+      <button type="button" class="chat-ico-btn" id="chat-search-clear">清除</button>
+    </div>
+    <div id="chat-log"></div>
+    <form class="chat-bar" id="chat-form">
+      <input id="chat-input" type="text" placeholder="和她说句话…" autocomplete="off">
+      <button type="submit" id="chat-send">发送</button>
+    </form>
+  </section>
+
+  <footer>
+    <button type="button" id="shop-btn"><span class="f-ico">🛋️</span><span>装扮</span></button>
+    <button type="button" id="diary-btn"><span class="f-ico">📖</span><span>手账</span></button>
+    <button type="button" class="hero-summon" id="out">
+      <span class="hero-avatar-wrap">
+        <img id="hero-summon-img" src="./thumbs/her_v2.jpg" alt="喊她出来">
+        <span class="hero-live-dot"></span>
+      </span>
+      <span class="hero-txt">
+        <b id="hero-summon-title">喊她出来</b>
+        <small id="hero-summon-sub">去桌面探头</small>
+      </span>
+    </button>
+    <button type="button" id="focus-btn"><span class="f-ico">🔒</span><span>专注</span></button>
+    <button type="button" id="chat-btn"><span class="f-ico">💬</span><span>聊聊</span></button>
+  </footer>
+
+  <script type="module" src="./room.js"></script>
+</body>
+</html>

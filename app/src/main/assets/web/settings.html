@@ -1,0 +1,1846 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>小窝 · 设置</title>
+  <script type="importmap">{"imports": {"three": "./vendor/three.module.min.js"}}</script>
+  <style>
+    :root {
+      --bg: #f4ede2;
+      --card: #fffdf8;
+      --card-soft: #faf4ea;
+      --ink: #352b22;
+      --muted: #7c6c5d;
+      --line: rgba(96, 68, 42, 0.13);
+      --accent: #c67d4b;
+      --accent-dark: #aa6435;
+      --accent-soft: rgba(198, 125, 75, 0.14);
+      --ok-bg: #e6f4ec;
+      --ok-fg: #267349;
+      --warn-bg: #fdf1dc;
+      --warn-fg: #a46414;
+      --danger: #bf453c;
+      --radius: 18px;
+      --shadow: 0 4px 18px rgba(72, 48, 24, 0.06);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; min-height: 100%; background: var(--bg); color: var(--ink);
+      font: 14px/1.5 system-ui, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif;
+    }
+
+    /* Sticky Header */
+    .topbar {
+      position: sticky; top: 0; z-index: 30;
+      background: rgba(244, 237, 226, 0.92); backdrop-filter: blur(12px);
+      padding: calc(env(safe-area-inset-top) + 10px) 16px 10px;
+      border-bottom: 1px solid var(--line);
+    }
+    .topbar-inner {
+      max-width: 580px; margin: 0 auto;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .back-btn {
+      border: 1px solid var(--line); background: var(--card); color: var(--ink);
+      border-radius: 999px; padding: 7px 13px; font: 13.5px/1 system-ui, sans-serif; font-weight: 600;
+    }
+    .topbar h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: 0.3px; }
+    .peek-pill {
+      border: 0; background: var(--accent); color: #fff;
+      border-radius: 999px; padding: 7px 13px; font: 13px/1 system-ui, sans-serif; font-weight: 600;
+      box-shadow: 0 4px 12px rgba(198, 125, 75, 0.28);
+    }
+    .peek-pill:active, .back-btn:active, button:active { transform: scale(0.97); }
+
+    /* Segmented Tabs */
+    .tabs-wrap { max-width: 580px; margin: 12px auto 0; padding: 0 16px; }
+    .tabs {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 4px;
+      background: rgba(96, 68, 42, 0.08); border-radius: 14px;
+    }
+    .tabs button {
+      border: 0; background: transparent; color: var(--muted);
+      padding: 9px 4px; border-radius: 10px; font: 13px/1.1 system-ui, sans-serif; font-weight: 600;
+      transition: background 0.18s, color 0.18s, box-shadow 0.18s;
+    }
+    .tabs button.on {
+      background: var(--card); color: var(--ink);
+      box-shadow: 0 2px 8px rgba(60, 40, 20, 0.1);
+    }
+
+    main {
+      max-width: 580px; margin: 0 auto;
+      padding: 14px 16px calc(env(safe-area-inset-bottom) + 34px);
+    }
+    .pane { display: none; flex-direction: column; gap: 14px; }
+    .pane.on { display: flex; }
+
+    /* Cards */
+    .card {
+      background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+      padding: 16px; box-shadow: var(--shadow);
+    }
+    .card-title {
+      font-size: 14.5px; font-weight: 700; margin: 0 0 4px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .card-sub { margin: 0 0 12px; font-size: 12.5px; color: var(--muted); }
+
+    /* Summary Slots */
+    .slot-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .slot {
+      background: var(--card-soft); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px;
+    }
+    .slot-k { font-size: 11.5px; color: var(--muted); margin-bottom: 3px; }
+    .slot-v { font-size: 13.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .slot-m { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .budget-row {
+      margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12.5px;
+    }
+    .cap-input {
+      width: 68px; text-align: center; padding: 5px 8px; border-radius: 9px;
+      border: 1px solid var(--line); background: #fff; color: var(--ink); font: inherit; font-weight: 600;
+    }
+
+    /* Quick Add Provider Chips */
+    .add-main-btn {
+      width: 100%; padding: 12px 14px; border-radius: 14px;
+      border: 1.5px dashed var(--accent); background: var(--accent-soft); color: var(--accent-dark);
+      font: 14.5px/1.2 system-ui, sans-serif; font-weight: 700;
+      display: flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    .provider-chips {
+      display: flex; flex-wrap: wrap; gap: 7px; margin-top: 11px;
+    }
+    .pchip {
+      border: 1px solid var(--line); background: var(--card-soft); color: var(--ink);
+      border-radius: 999px; padding: 6px 11px; font: 12.5px/1 system-ui, sans-serif; font-weight: 600;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .pdot { width: 8px; height: 8px; border-radius: 999px; display: inline-block; flex-shrink: 0; }
+
+    /* Connection Cards */
+    .conn-list { display: flex; flex-direction: column; gap: 10px; }
+    .conn-empty {
+      text-align: center; padding: 24px 14px; color: var(--muted); font-size: 13px;
+      background: var(--card-soft); border-radius: 14px; border: 1px dashed var(--line);
+    }
+    .conn-card {
+      background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+      padding: 14px; box-shadow: var(--shadow);
+    }
+    .conn-card.active-card { border-color: rgba(198, 125, 75, 0.5); background: #fffcf6; }
+    .conn-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .conn-name-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .conn-badge {
+      width: 32px; height: 32px; border-radius: 10px; color: #fff; font-weight: 800; font-size: 13px;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .conn-name { font-size: 14.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .conn-meta { font-size: 12px; color: var(--muted); word-break: break-all; margin-top: 2px; }
+    .pill-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px;
+      font-size: 11px; font-weight: 600; background: var(--card-soft); color: var(--muted); border: 1px solid var(--line);
+    }
+    .pill.chat-on { background: var(--accent-soft); color: var(--accent-dark); border-color: rgba(198, 125, 75, 0.35); }
+    .pill.vis-on { background: #e9f1fe; color: #2b5bb8; border-color: rgba(43, 91, 184, 0.25); }
+    .pill.ok { background: var(--ok-bg); color: var(--ok-fg); border-color: transparent; }
+    .pill.warn { background: var(--warn-bg); color: var(--warn-fg); border-color: transparent; }
+
+    .conn-actions {
+      display: flex; flex-wrap: wrap; gap: 6px; margin-top: 11px; padding-top: 10px;
+      border-top: 1px solid var(--line);
+    }
+    .btn-sm {
+      border: 1px solid var(--line); background: var(--card-soft); color: var(--ink);
+      border-radius: 10px; padding: 6px 10px; font: 12px/1 system-ui, sans-serif; font-weight: 600;
+    }
+    .btn-sm.pri { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn-sm.danger { color: var(--danger); border-color: rgba(191, 69, 60, 0.22); background: #fff7f6; }
+    .conn-test-msg { margin-top: 8px; font-size: 12px; color: var(--muted); display: none; }
+    .conn-test-msg.show { display: block; }
+    .conn-test-msg.ok { color: var(--ok-fg); }
+    .conn-test-msg.err { color: var(--danger); }
+
+    /* Mode Selector Cards */
+    .mode-list { display: flex; flex-direction: column; gap: 8px; }
+    .mode-item {
+      display: flex; align-items: center; gap: 11px; padding: 12px; border-radius: 14px;
+      border: 1.5px solid var(--line); background: var(--card-soft); cursor: pointer;
+    }
+    .mode-item.on { border-color: var(--accent); background: #fff9f2; }
+    .mode-ico { font-size: 20px; width: 28px; text-align: center; }
+    .mode-txt { flex: 1; }
+    .mode-txt b { display: block; font-size: 13.5px; }
+    .mode-txt span { display: block; font-size: 12px; color: var(--muted); }
+    .radio-dot {
+      width: 18px; height: 18px; border-radius: 999px; border: 2px solid rgba(96, 68, 42, 0.3);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .mode-item.on .radio-dot { border-color: var(--accent); }
+    .mode-item.on .radio-dot::after {
+      content: ""; width: 9px; height: 9px; border-radius: 999px; background: var(--accent);
+    }
+
+    /* Segmented Controls */
+    .seg {
+      display: grid; gap: 6px; padding: 4px; background: var(--card-soft);
+      border: 1px solid var(--line); border-radius: 12px;
+    }
+    .seg.c4 { grid-template-columns: repeat(4, 1fr); }
+    .seg.c3 { grid-template-columns: repeat(3, 1fr); }
+    .seg.c2 { grid-template-columns: repeat(2, 1fr); }
+    .seg button {
+      border: 0; background: transparent; color: var(--muted);
+      padding: 8px 4px; border-radius: 9px; font: 13px/1 system-ui, sans-serif; font-weight: 600;
+    }
+    .seg button.on { background: var(--accent); color: #fff; }
+
+    /* Visual Interactive Phone Edge Picker */
+    .phone-picker-wrap {
+      display: flex; flex-direction: column; align-items: center; padding: 8px 0 4px;
+    }
+    .phone-grid {
+      display: grid;
+      grid-template-columns: 44px 128px 44px;
+      grid-template-rows: 36px 170px 36px;
+      gap: 6px; align-items: center; justify-items: center;
+    }
+    .edge-btn {
+      border: 1.5px solid var(--line); background: var(--card-soft); color: var(--muted);
+      border-radius: 10px; font: 12px/1 system-ui, sans-serif; font-weight: 700;
+      display: flex; align-items: center; justify-content: center;
+      transition: all 0.16s ease;
+    }
+    .edge-btn.h { width: 106px; height: 32px; }
+    .edge-btn.v { width: 38px; height: 112px; writing-mode: vertical-rl; letter-spacing: 3px; }
+    .edge-btn.on {
+      background: var(--accent); border-color: var(--accent); color: #fff;
+      box-shadow: 0 4px 12px rgba(198, 125, 75, 0.32);
+    }
+    .phone-body {
+      width: 124px; height: 168px; border-radius: 22px;
+      border: 2.5px solid rgba(96, 68, 42, 0.28); background: linear-gradient(160deg, #fffdf8, #f2e7d8);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      position: relative; text-align: center; padding: 10px;
+    }
+    .phone-notch {
+      position: absolute; top: 8px; width: 36px; height: 5px; border-radius: 99px;
+      background: rgba(96, 68, 42, 0.22);
+    }
+    .phone-body span { font-size: 26px; margin-bottom: 4px; }
+    .phone-body small { font-size: 11px; color: var(--muted); line-height: 1.3; }
+
+    /* In-app mini phone canvas for drawing invisible ledges & slides */
+    .ledge-pad-wrap {
+      display: flex; flex-direction: column; align-items: center; margin: 10px 0 8px;
+    }
+    .ledge-phone-frame {
+      position: relative; width: 204px; height: 344px; border-radius: 26px;
+      border: 2.5px solid rgba(96, 68, 42, 0.28);
+      background: linear-gradient(170deg, #fffdf8, #f2e6d5);
+      box-shadow: inset 0 2px 10px rgba(96, 68, 42, 0.08);
+      overflow: hidden; touch-action: none;
+    }
+    .ledge-phone-notch {
+      position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
+      width: 44px; height: 5px; border-radius: 99px; background: rgba(96, 68, 42, 0.22);
+      pointer-events: none; z-index: 2;
+    }
+    #ledge-canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+
+    /* iOS-style Switch Row */
+    .switch-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 11px 0; border-bottom: 1px solid var(--line);
+    }
+    .switch-row:last-child { border-bottom: 0; padding-bottom: 2px; }
+    .switch-row:first-of-type { padding-top: 2px; }
+    .switch-info b { display: block; font-size: 13.5px; }
+    .switch-info span { display: block; font-size: 12px; color: var(--muted); }
+    .toggle {
+      position: relative; width: 46px; height: 27px; flex-shrink: 0;
+    }
+    .toggle input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute; inset: 0; border-radius: 999px; background: rgba(96, 68, 42, 0.22);
+      transition: background 0.2s;
+    }
+    .slider::before {
+      content: ""; position: absolute; left: 3px; top: 3px; width: 21px; height: 21px;
+      border-radius: 999px; background: #fff; box-shadow: 0 2px 5px rgba(0, 0, 0, 0.18);
+      transition: transform 0.2s;
+    }
+    .toggle input:checked + .slider { background: var(--accent); }
+    .toggle input:checked + .slider::before { transform: translateX(19px); }
+
+    /* Clean Inputs */
+    .field { margin-bottom: 12px; }
+    .field:last-child { margin-bottom: 0; }
+    .field label { display: block; font-size: 12.5px; font-weight: 600; color: var(--muted); margin-bottom: 5px; }
+    .input, .textarea {
+      width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
+      background: #fff; color: var(--ink); font: 14px/1.45 system-ui, sans-serif; outline: none;
+    }
+    .input:focus, .textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .textarea { resize: vertical; min-height: 92px; }
+    .key-wrap { display: flex; gap: 6px; }
+    .key-wrap .input { flex: 1; }
+
+    .btn-row { display: flex; gap: 8px; margin-top: 12px; }
+    .btn {
+      flex: 1; border: 1px solid var(--line); background: var(--card-soft); color: var(--ink);
+      border-radius: 12px; padding: 11px 12px; font: 14px/1 system-ui, sans-serif; font-weight: 600;
+    }
+    .btn.pri { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+    /* Live 3D Character & Art-Style Preview Stage */
+    .preview-stage {
+      position: relative;
+      width: 100%;
+      height: 256px;
+      margin: 6px 0 9px;
+      border-radius: 18px;
+      overflow: hidden;
+      border: 1.5px solid var(--line);
+      background:
+        radial-gradient(ellipse 68% 28% at 50% 85%, rgba(198, 125, 75, 0.14), transparent 72%),
+        linear-gradient(180deg, #fffcf6 0%, #f5ebdd 100%);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+      user-select: none;
+      -webkit-user-select: none;
+      transition: background 0.24s, border-color 0.24s;
+    }
+    .preview-stage[data-style="crayon"],
+    .preview-stage[data-style="watercolor"] {
+      background:
+        radial-gradient(ellipse 72% 30% at 50% 86%, rgba(140, 102, 168, 0.11), transparent 74%),
+        repeating-linear-gradient(-12deg, rgba(160, 134, 104, 0.03) 0 2px, transparent 2px 7px),
+        linear-gradient(180deg, #fffdf8 0%, #f7efe2 100%);
+    }
+    .preview-stage[data-style="cel"] {
+      background:
+        radial-gradient(ellipse 75% 40% at 50% 86%, rgba(104, 162, 240, 0.14), transparent 72%),
+        linear-gradient(180deg, #f7fbff 0%, #eef4fc 100%);
+    }
+    .preview-stage[data-style="pixel"] {
+      background:
+        linear-gradient(rgba(80, 118, 96, 0.06) 1px, transparent 1px) 0 0 / 12px 12px,
+        linear-gradient(90deg, rgba(80, 118, 96, 0.06) 1px, transparent 1px) 0 0 / 12px 12px,
+        linear-gradient(180deg, #f3f7ef 0%, #e5efe1 100%);
+    }
+    .preview-stage[data-style="pearl"] {
+      background:
+        radial-gradient(ellipse 70% 34% at 50% 84%, rgba(186, 134, 245, 0.16), transparent 72%),
+        linear-gradient(155deg, #fbf8ff 0%, #f1eafb 55%, #eaf5fc 100%);
+    }
+    .preview-stage[data-style="halftone"] {
+      background:
+        radial-gradient(circle, rgba(64, 46, 56, 0.08) 1.2px, transparent 1.3px) 0 0 / 8px 8px,
+        linear-gradient(180deg, #fffdf7 0%, #f5efe0 100%);
+    }
+    .preview-stage[data-style="felt"] {
+      background:
+        radial-gradient(ellipse 68% 30% at 50% 86%, rgba(196, 146, 98, 0.18), transparent 72%),
+        linear-gradient(180deg, #fdf6eb 0%, #efe1cc 100%);
+    }
+    .preview-stage[data-style="hologram"] {
+      border-color: rgba(88, 224, 255, 0.42);
+      background:
+        radial-gradient(ellipse 74% 36% at 50% 85%, rgba(76, 224, 255, 0.24), transparent 72%),
+        radial-gradient(circle at 22% 24%, rgba(168, 98, 255, 0.24), transparent 44%),
+        linear-gradient(180deg, #0e1429 0%, #171232 58%, #101d35 100%);
+    }
+    .preview-stage[data-style="hologram"] .preview-badge,
+    .preview-stage[data-style="hologram"] .preview-hint,
+    .preview-stage[data-style="hologram"] .preview-poses button {
+      background: rgba(18, 24, 48, 0.72);
+      color: #dff6ff;
+      border-color: rgba(102, 230, 255, 0.28);
+    }
+    .preview-stage[data-style="hologram"] .preview-poses button.on {
+      background: linear-gradient(135deg, #25b8dc, #8b5cf6);
+      border-color: transparent;
+      color: #fff;
+    }
+
+    /* 9-Style Compact 3x3 Picker Grid */
+    .style-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-bottom: 2px;
+    }
+    .style-grid button {
+      border: 1.5px solid var(--line);
+      background: var(--card-soft);
+      color: var(--ink);
+      border-radius: 11px;
+      padding: 7px 4px;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.16s, border-color 0.16s, color 0.16s, box-shadow 0.16s;
+    }
+    .style-grid button.on {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      box-shadow: 0 3px 10px rgba(198, 125, 75, 0.26);
+    }
+    .preview-canvas {
+      position: absolute;
+      inset: 30px 0 38px 0;
+      touch-action: pan-y;
+      cursor: grab;
+    }
+    .preview-canvas:active { cursor: grabbing; }
+    .preview-gl {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .preview-hud {
+      position: absolute;
+      top: 9px;
+      left: 9px;
+      right: 9px;
+      z-index: 4;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      pointer-events: none;
+    }
+    .preview-hud-right {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      pointer-events: none;
+    }
+    .preview-zoom-btn {
+      display: none;
+      pointer-events: auto;
+      border: 1px solid rgba(96, 68, 42, 0.14);
+      background: rgba(255, 250, 243, 0.86);
+      color: var(--ink);
+      border-radius: 999px;
+      padding: 4px 9px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+      white-space: nowrap;
+    }
+    .preview-zoom-btn.on {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .preview-stage[data-style="hologram"] .preview-zoom-btn {
+      background: rgba(18, 24, 48, 0.72);
+      color: #dff6ff;
+      border-color: rgba(102, 230, 255, 0.28);
+    }
+    .preview-stage[data-style="hologram"] .preview-zoom-btn.on {
+      background: linear-gradient(135deg, #25b8dc, #8b5cf6);
+      border-color: transparent;
+      color: #fff;
+    }
+    .preview-badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--ink);
+      background: rgba(255, 253, 248, 0.86);
+      border: 1px solid rgba(96, 68, 42, 0.14);
+      backdrop-filter: blur(8px);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 68%;
+    }
+    .preview-hint {
+      pointer-events: auto;
+      cursor: pointer;
+      padding: 4px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      background: rgba(255, 253, 248, 0.82);
+      border: 1px solid rgba(96, 68, 42, 0.13);
+      backdrop-filter: blur(8px);
+      white-space: nowrap;
+    }
+    .preview-hint:active { transform: scale(0.95); }
+    .preview-loading {
+      position: absolute;
+      left: 50%;
+      top: 44%;
+      transform: translate(-50%, -50%) scale(0.96);
+      z-index: 5;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #fff;
+      background: rgba(53, 43, 34, 0.78);
+      backdrop-filter: blur(6px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.16s, transform 0.16s;
+    }
+    .preview-loading.show {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+    .preview-poses {
+      position: absolute;
+      left: 8px;
+      right: 8px;
+      bottom: 7px;
+      z-index: 4;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .preview-poses::-webkit-scrollbar { display: none; }
+    .preview-poses button {
+      flex: 0 0 auto;
+      border: 1px solid rgba(96, 68, 42, 0.15);
+      background: rgba(255, 253, 248, 0.86);
+      color: var(--ink);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+    }
+    .preview-poses button.on {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    /* 3D Character Model Picker Grid (compact 3-col; the computer home's six figures under their own label) */
+    .model-grid {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px;
+    }
+    .model-grid-label {
+      grid-column: 1 / -1; margin-top: 4px; font-size: 11px; font-weight: 700; color: var(--muted);
+    }
+    .model-card {
+      position: relative; text-align: left; cursor: pointer;
+      background: var(--card-soft); border: 1.5px solid var(--line); border-radius: 14px;
+      padding: 7px; transition: border-color 0.18s, background 0.18s, box-shadow 0.18s;
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .model-card.on {
+      border-color: var(--accent); background: #fffbf4;
+      box-shadow: 0 5px 14px rgba(198, 125, 75, 0.16);
+    }
+    .model-card.gemini.on {
+      border-color: #7c6cf6; background: #faf8ff;
+      box-shadow: 0 5px 14px rgba(124, 108, 246, 0.18);
+    }
+    .model-thumb-wrap {
+      position: relative; width: 100%; aspect-ratio: 1 / 1; border-radius: 10px; overflow: hidden;
+      background: #fff; border: 1px solid rgba(96, 68, 42, 0.08);
+    }
+    .model-thumb-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+    /* Visual Privacy App Blocklist ("不能看的软件列表") */
+    .app-search-row {
+      display: flex; gap: 7px; align-items: center; margin-top: 8px;
+    }
+    .app-search-row .input { flex: 1; padding: 8px 11px; font-size: 13px; }
+    .app-filter-chips {
+      display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap;
+    }
+    .app-filter-chips button {
+      border: 1px solid var(--line); background: var(--card-soft); color: var(--muted);
+      border-radius: 999px; padding: 5px 11px; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .app-filter-chips button.on {
+      background: var(--accent); border-color: var(--accent); color: #fff;
+    }
+    .app-list {
+      margin-top: 9px; max-height: 330px; overflow-y: auto;
+      border: 1px solid var(--line); border-radius: 14px; background: var(--card-soft);
+      padding: 4px 10px;
+    }
+    .app-row {
+      display: flex; align-items: center; gap: 10px; padding: 8px 2px;
+      border-bottom: 1px solid rgba(96, 68, 42, 0.08); cursor: pointer;
+    }
+    .app-row:last-child { border-bottom: 0; }
+    .app-ico {
+      width: 34px; height: 34px; border-radius: 9px; flex: 0 0 34px;
+      background: #fff; border: 1px solid rgba(96, 68, 42, 0.10);
+      display: flex; align-items: center; justify-content: center;
+      overflow: hidden; font-size: 14px; font-weight: 800; color: var(--accent);
+    }
+    .app-ico img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .app-meta { flex: 1; min-width: 0; }
+    .app-meta-top { display: flex; align-items: center; gap: 6px; }
+    .app-meta b {
+      font-size: 13.5px; color: var(--ink); white-space: nowrap;
+      overflow: hidden; text-overflow: ellipsis;
+    }
+    .app-meta small {
+      display: block; font-size: 10.5px; color: var(--muted);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px;
+    }
+    .app-tag-bi {
+      flex: 0 0 auto; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 999px;
+      background: rgba(198, 125, 75, 0.14); color: var(--accent);
+    }
+    .app-empty {
+      padding: 20px 10px; text-align: center; font-size: 12.5px; color: var(--muted);
+    }
+    details.adv-box { margin-top: 11px; }
+    details.adv-box summary {
+      font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer; user-select: none;
+    }
+
+    /* Wearable 3D Accessories Entry Card + Full-Screen Split Wardrobe Page */
+    .acc-section {
+      margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line);
+    }
+    .acc-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px;
+    }
+    .acc-head b { font-size: 13.5px; color: var(--ink); }
+    .acc-coins {
+      font-size: 12px; font-weight: 800; color: #b56a2c;
+      background: rgba(230, 162, 41, 0.16); padding: 3px 10px; border-radius: 999px;
+      white-space: nowrap; flex-shrink: 0;
+    }
+    .acc-summary-row {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px;
+    }
+    .acc-sum-chip {
+      background: var(--card-soft); border: 1px solid var(--line); border-radius: 11px;
+      padding: 6px 7px; font-size: 11px; color: var(--muted);
+      display: flex; flex-direction: column; gap: 2px; min-width: 0;
+    }
+    .acc-sum-chip.on {
+      border-color: rgba(198, 125, 75, 0.45); background: #fffbf4; color: var(--ink);
+    }
+    .acc-sum-chip small { font-size: 10px; color: var(--muted); font-weight: 600; }
+    .acc-sum-chip strong {
+      font-size: 11.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+
+    /* Full-Screen Split Dress-Up Wardrobe (Character FIXED on top, Decorations SCROLLABLE below) */
+    .wardrobe-page {
+      position: fixed; inset: 0; z-index: 90;
+      display: none; flex-direction: column;
+      background: var(--bg); overflow: hidden;
+    }
+    .wardrobe-page.open { display: flex; }
+    .wd-header {
+      flex: 0 0 auto;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: calc(env(safe-area-inset-top) + 10px) 14px 8px;
+    }
+    .wd-title {
+      font-size: 16px; font-weight: 800; color: var(--ink); letter-spacing: 0.2px;
+      white-space: nowrap;
+    }
+    .wd-head-right {
+      display: flex; align-items: center; gap: 6px; flex-shrink: 0;
+    }
+    .wd-stage-slot {
+      flex: 0 0 42vh; min-height: 256px; max-height: 390px;
+      padding: 0 12px; position: relative;
+    }
+    .wd-stage-slot .preview-stage {
+      height: 100%; margin: 0; border-radius: 20px;
+    }
+    .wd-stage-slot .preview-zoom-btn {
+      display: inline-flex; align-items: center;
+    }
+    .wd-slots-bar {
+      flex: 0 0 auto;
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+      padding: 8px 12px 4px;
+    }
+    .wd-slot-chip {
+      border: 1px solid var(--line); background: var(--card); color: var(--muted);
+      border-radius: 12px; padding: 6px 8px; cursor: pointer;
+      display: flex; align-items: center; justify-content: space-between; gap: 4px;
+      font-size: 11.5px; font-weight: 700; min-width: 0;
+      transition: border-color 0.16s, background 0.16s;
+    }
+    .wd-slot-chip.on {
+      border-color: var(--accent); background: #fffbf4; color: var(--ink);
+    }
+    .wd-slot-chip.tryon {
+      border-color: #e0962b; border-style: dashed; background: #fff9eb; color: #9c5a12;
+    }
+    .wd-slot-chip .wd-slot-txt {
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .wd-slot-chip .wd-slot-x {
+      flex: 0 0 auto; width: 16px; height: 16px; border-radius: 999px;
+      background: rgba(96, 68, 42, 0.10); color: var(--muted);
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 11px; line-height: 1;
+    }
+    .wd-tryon-bar {
+      flex: 0 0 auto;
+      display: none; align-items: center; justify-content: space-between; gap: 8px;
+      margin: 4px 12px 2px; padding: 8px 11px;
+      border-radius: 13px;
+      background: linear-gradient(135deg, #fff5dc, #ffebc2);
+      border: 1.5px solid rgba(212, 146, 42, 0.42);
+      color: #7c4814; font-size: 12px; font-weight: 700;
+    }
+    .wd-tryon-bar.show { display: flex; }
+    .wd-tryon-info { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .wd-tryon-acts { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .wd-tryon-btn {
+      border: 0; border-radius: 999px; padding: 5px 10px; font-size: 11.5px; font-weight: 800; cursor: pointer;
+      white-space: nowrap;
+    }
+    .wd-tryon-btn.cancel { background: rgba(124, 72, 20, 0.12); color: #7c4814; }
+    .wd-tryon-btn.buy { background: linear-gradient(135deg, #d88342, #c66b2d); color: #fff; box-shadow: 0 3px 8px rgba(198, 107, 45, 0.28); }
+
+    .wd-drawer {
+      flex: 1 1 0; min-height: 0;
+      margin-top: 6px;
+      background: var(--card);
+      border-top: 1px solid var(--line);
+      border-radius: 22px 22px 0 0;
+      box-shadow: 0 -6px 22px rgba(60, 40, 20, 0.08);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .wd-filter-bar {
+      flex: 0 0 auto;
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+      padding: 10px 12px 8px;
+      border-bottom: 1px solid var(--line);
+      background: var(--card);
+    }
+    .wd-filter-bar button {
+      border: 1px solid var(--line); background: var(--card-soft); color: var(--muted);
+      border-radius: 10px; padding: 6px 4px; font-size: 12px; font-weight: 700; cursor: pointer;
+      white-space: nowrap;
+    }
+    .wd-filter-bar button.on {
+      background: var(--accent); border-color: var(--accent); color: #fff;
+      box-shadow: 0 3px 9px rgba(198, 125, 75, 0.24);
+    }
+    .wd-scroll {
+      flex: 1 1 0; min-height: 0; overflow-y: auto;
+      padding: 10px 12px calc(env(safe-area-inset-bottom) + 18px);
+    }
+    .wd-sec { margin-bottom: 14px; }
+    .wd-sec:last-child { margin-bottom: 4px; }
+    .wd-sec-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      margin-bottom: 7px; padding: 0 2px;
+    }
+    .wd-sec-title { font-size: 13px; font-weight: 800; color: var(--ink); }
+    .wd-sec-meta {
+      display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); font-weight: 600;
+    }
+    .wd-sec-clear {
+      border: 0; background: rgba(198, 125, 75, 0.14); color: var(--accent);
+      border-radius: 999px; padding: 2px 8px; font-size: 10.5px; font-weight: 700; cursor: pointer;
+    }
+    .wd-grid {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+    }
+    .acc-card {
+      position: relative;
+      border: 1.5px solid var(--line); background: var(--card-soft); border-radius: 14px;
+      padding: 10px 6px 8px; text-align: center; cursor: pointer;
+      display: flex; flex-direction: column; align-items: center; gap: 3px;
+      transition: border-color 0.16s, background 0.16s, box-shadow 0.16s, transform 0.12s;
+    }
+    .acc-card:active { transform: scale(0.97); }
+    .acc-card.on {
+      border-color: var(--accent); background: #fffbf4;
+      box-shadow: 0 4px 12px rgba(198, 125, 75, 0.20);
+    }
+    .acc-card.tryon {
+      border-color: #e0962b; border-style: dashed; background: #fffaf0;
+      box-shadow: 0 4px 12px rgba(224, 150, 43, 0.20);
+    }
+    .acc-ico { font-size: 25px; line-height: 1.15; }
+    .acc-name { font-size: 11.5px; font-weight: 800; color: var(--ink); white-space: nowrap; }
+    .acc-sub {
+      font-size: 10px; color: var(--muted); line-height: 1.25;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+    }
+    .acc-tag {
+      font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 999px; margin-top: 2px;
+      background: rgba(96, 68, 42, 0.08); color: var(--muted); white-space: nowrap;
+    }
+    .acc-card.on .acc-tag { background: var(--accent); color: #fff; }
+    .acc-card.tryon .acc-tag { background: #e0962b; color: #fff; }
+    .acc-card.locked .acc-tag { background: rgba(230, 162, 41, 0.18); color: #b56a2c; }
+    .acc-card.locked.tryon .acc-tag { background: #e0962b; color: #fff; }
+
+    /* Compact character quick-switch bar at bottom of Wardrobe drawer */
+    .wd-char-box {
+      margin-top: 6px; padding-top: 10px; border-top: 1px dashed var(--line);
+    }
+    .wd-char-strip {
+      display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-top: 6px;
+    }
+    .wd-char-btn {
+      border: 1.5px solid var(--line); background: var(--card-soft); border-radius: 12px;
+      padding: 5px 3px; cursor: pointer;
+      display: flex; flex-direction: column; align-items: center; gap: 3px;
+    }
+    .wd-char-btn.on {
+      border-color: var(--accent); background: #fffbf4;
+      box-shadow: 0 3px 8px rgba(198, 125, 75, 0.18);
+    }
+    .wd-char-btn img {
+      width: 34px; height: 34px; border-radius: 999px; object-fit: cover; display: block;
+      border: 1px solid rgba(96, 68, 42, 0.12);
+    }
+    .wd-char-btn span {
+      font-size: 10px; font-weight: 700; color: var(--ink); white-space: nowrap;
+    }
+    .model-check {
+      position: absolute; right: 5px; top: 5px; padding: 1.5px 6px; border-radius: 999px;
+      font-size: 9.5px; font-weight: 700; color: #fff; background: var(--accent);
+      opacity: 0; transform: scale(0.9); transition: opacity 0.16s, transform 0.16s;
+    }
+    .model-card.gemini .model-check { background: linear-gradient(135deg, #6584ff, #b16cf2); }
+    .model-card.on .model-check { opacity: 1; transform: scale(1); }
+    .model-name { font-size: 12px; font-weight: 700; color: var(--ink); line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .model-desc { font-size: 10.5px; color: var(--muted); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .model-extra {
+      margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .model-extra span { font-size: 12px; color: var(--muted); flex: 1; }
+
+    /* Permissions List */
+    .perm-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 11px 0; border-bottom: 1px solid var(--line);
+    }
+    .perm-row:last-child { border-bottom: 0; }
+    .perm-info { flex: 1; min-width: 0; }
+    .perm-info b { display: block; font-size: 13.5px; }
+    .perm-info span { display: block; font-size: 12px; color: var(--muted); }
+
+    /* Bottom Sheet Modal for Adding / Editing API Connections */
+    .backdrop {
+      position: fixed; inset: 0; z-index: 60; background: rgba(36, 24, 14, 0.42);
+      display: none; align-items: flex-end; justify-content: center;
+      backdrop-filter: blur(3px);
+    }
+    .backdrop.open { display: flex; }
+    .sheet {
+      width: 100%; max-width: 560px; max-height: 88vh; overflow-y: auto;
+      background: var(--card); border-radius: 24px 24px 0 0;
+      padding: 16px 18px calc(env(safe-area-inset-bottom) + 20px);
+      box-shadow: 0 -10px 36px rgba(30, 18, 8, 0.22);
+      animation: slideUp 0.22s ease;
+    }
+    @keyframes slideUp { from { transform: translateY(36px); opacity: 0.6; } to { transform: translateY(0); opacity: 1; } }
+    .sheet-bar {
+      width: 40px; height: 4px; border-radius: 99px; background: rgba(96, 68, 42, 0.2); margin: 0 auto 12px;
+    }
+    .sheet-head {
+      display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;
+    }
+    .sheet-head h2 { margin: 0; font-size: 16.5px; }
+    .model-hints { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .mhint {
+      border: 1px solid var(--line); background: var(--card-soft); color: var(--muted);
+      border-radius: 8px; padding: 4px 8px; font: 11.5px/1 system-ui, sans-serif;
+    }
+    .mhint.on {
+      background: var(--accent-soft); border-color: var(--accent); color: var(--accent-dark); font-weight: 700;
+    }
+    .fetched-models-box {
+      display: none; margin-top: 8px; padding: 10px; border-radius: 14px;
+      background: var(--card-soft); border: 1px solid var(--line);
+    }
+    .fetched-models-box.open { display: block; }
+    .fetched-models-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-size: 12px; color: var(--muted); margin-bottom: 6px;
+    }
+    .fetched-models-list {
+      max-height: 175px; overflow-y: auto; display: flex; flex-wrap: wrap; gap: 6px;
+      margin-top: 7px; padding-right: 2px;
+    }
+
+    #toast {
+      position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 26px); z-index: 95;
+      transform: translateX(-50%) translateY(16px); padding: 9px 16px; border-radius: 999px;
+      background: rgba(45, 34, 24, 0.9); color: #fffaf2; font-size: 13px;
+      opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s; white-space: nowrap;
+    }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    /* Clean Collapsible Accordion Cards (declutters advanced sections!) */
+    details.fold-card {
+      background: var(--card); border: 1px solid var(--line); border-radius: 18px;
+      margin-bottom: 11px; box-shadow: 0 3px 12px rgba(72, 48, 24, 0.04); overflow: hidden;
+    }
+    details.fold-card > summary {
+      list-style: none; cursor: pointer; user-select: none;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 13px 15px; font-size: 14px; font-weight: 800; color: var(--ink);
+    }
+    details.fold-card > summary::-webkit-details-marker { display: none; }
+    .fold-sum-left { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; }
+    .fold-sum-right { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
+    .fold-chev {
+      display: inline-block; font-size: 11px; color: var(--muted);
+      transition: transform 0.2s ease;
+    }
+    details.fold-card[open] > summary .fold-chev { transform: rotate(90deg); }
+    .fold-body {
+      padding: 0 15px 14px; border-top: 1px solid var(--line); padding-top: 10px;
+    }
+    details.sub-fold {
+      margin-top: 8px; background: var(--card-soft); border: 1px solid var(--line); border-radius: 13px;
+      padding: 0 11px;
+    }
+    details.sub-fold > summary {
+      list-style: none; cursor: pointer; user-select: none;
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 9px 0; font-size: 12.5px; font-weight: 700; color: var(--ink);
+    }
+    details.sub-fold > summary::-webkit-details-marker { display: none; }
+    details.sub-fold[open] > summary .fold-chev { transform: rotate(90deg); }
+    .sub-fold-body { padding-bottom: 10px; border-top: 1px dashed var(--line); padding-top: 8px; }
+    .sec-divider {
+      font-size: 11.5px; font-weight: 800; color: var(--muted); letter-spacing: 0.4px;
+      margin: 14px 4px 7px; display: flex; align-items: center; gap: 6px;
+    }
+    .sec-divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+    .app-tag-chat {
+      font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px;
+      background: rgba(88, 166, 119, 0.14); color: #2d7a4c;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <button type="button" class="back-btn" id="btn-back">← 小家</button>
+      <h1>设置</h1>
+      <button type="button" class="peek-pill" id="btn-top-peek">探头试试</button>
+    </div>
+  </header>
+
+  <div class="tabs-wrap">
+    <nav class="tabs" id="tabs">
+      <button type="button" data-tab="api" class="on">模型连接</button>
+      <button type="button" data-tab="pet">屏幕陪伴</button>
+      <button type="button" data-tab="card">角色卡</button>
+      <button type="button" data-tab="perm">权限隐私</button>
+    </nav>
+  </div>
+
+  <main>
+    <!-- TAB 1: API CONNECTIONS -->
+    <section class="pane on" id="pane-api">
+      <div class="card">
+        <div class="card-title">
+          <span>当前使用的模型</span>
+          <span class="pill" id="today-calls">今日 0 / 80</span>
+        </div>
+        <div class="slot-grid">
+          <div class="slot">
+            <div class="slot-k">💬 日常聊天 / 探头 / 串门</div>
+            <div class="slot-v" id="slot-chat-name">未配置</div>
+            <div class="slot-m" id="slot-chat-model">请先添加一个连接</div>
+          </div>
+          <div class="slot">
+            <div class="slot-k">👁️ 点击眼睛看屏</div>
+            <div class="slot-v" id="slot-vision-name">自动跟随聊天</div>
+            <div class="slot-m" id="slot-vision-model">可单独指定视觉模型</div>
+          </div>
+        </div>
+        <div class="budget-row">
+          <span>每日最大调用次数上限</span>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <input type="number" class="cap-input" id="daily-cap" min="5" max="9999" value="300">
+            <button type="button" class="btn-sm" id="save-cap">保存</button>
+          </div>
+        </div>
+        <div class="model-hints" id="cap-presets" style="margin-top:8px;">
+          <button type="button" class="mhint" data-cap="100">省流 100</button>
+          <button type="button" class="mhint" data-cap="300">日常 300</button>
+          <button type="button" class="mhint" data-cap="1000">陪刷 1000</button>
+          <button type="button" class="mhint" data-cap="9999">大额度 9999</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">添加模型连接</div>
+        <p class="card-sub">支持同时保存多个 API，密钥仅存在本机。一键选择服务商即可自动填入接口地址与协议。</p>
+        <button type="button" class="add-main-btn" id="btn-add-conn">＋ 添加模型连接</button>
+        <div class="provider-chips" id="quick-providers"></div>
+      </div>
+
+      <div class="conn-list" id="conn-list"></div>
+    </section>
+
+    <!-- TAB 2: PET & EDGE PEEK (Streamlined: 3 Clean Core Cards + 3 Collapsible Accordions!) -->
+    <section class="pane" id="pane-pet">
+      <!-- Core Card 1: Companion Status, Size, Entry & Mode -->
+      <div class="card">
+        <div class="card-title">
+          <span>📱 桌面陪伴与出场</span>
+          <span class="pill" id="svc-pill">未启动</span>
+        </div>
+        <p class="card-sub" id="svc-desc">开启后她会陪伴在手机桌面上，平时也可直接点小家底部头像「喊她出来」。</p>
+        <div class="btn-row" style="margin-top:4px;">
+          <button type="button" class="btn pri" id="btn-peek-now">✨ 喊她出来</button>
+          <button type="button" class="btn" id="btn-decide-now">🎲 自主活动</button>
+          <button type="button" class="btn" id="btn-stop-svc">暂停</button>
+        </div>
+
+        <div style="margin-top:13px;padding-top:11px;border-top:1px solid var(--line);">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+            <span style="font-size:13px;font-weight:700;">登场 / 退场动画</span>
+            <button type="button" class="btn-sm" id="btn-preview-depth-run">🏃 预览跑来</button>
+          </div>
+          <div class="seg c3" id="entry-style-seg">
+            <button type="button" data-val="depth_run">🏃 屏幕深处跑</button>
+            <button type="button" data-val="mix">🎲 跑来+探头</button>
+            <button type="button" data-val="edge">🫣 边缘探头</button>
+          </div>
+        </div>
+
+        <div style="margin-top:12px;">
+          <div style="font-size:13px;font-weight:700;margin-bottom:6px;">屏幕上的体型大小</div>
+          <div class="seg c3" id="size-seg">
+            <button type="button" data-val="s">小巧</button>
+            <button type="button" data-val="m">适中</button>
+            <button type="button" data-val="l">大一点</button>
+          </div>
+        </div>
+
+        <div style="margin-top:12px;">
+          <div style="font-size:13px;font-weight:700;margin-bottom:6px;">日常驻留模式</div>
+          <div class="mode-list" id="mode-list">
+            <div class="mode-item" data-mode="occasional">
+              <div class="mode-ico">🫣</div>
+              <div class="mode-txt"><b>半隐藏 · 偶尔自主探头（推荐）</b><span>平时藏在屏幕边，按节奏自己决定探头或吹泡泡</span></div>
+              <div class="radio-dot"></div>
+            </div>
+            <div class="mode-item" data-mode="always">
+              <div class="mode-ico">✨</div>
+              <div class="mode-txt"><b>常驻屏幕陪伴</b><span>一直在屏幕上陪你，拖到边缘可随时藏起</span></div>
+              <div class="radio-dot"></div>
+            </div>
+            <div class="mode-item" data-mode="hidden">
+              <div class="mode-ico">🏠</div>
+              <div class="mode-txt"><b>回屋待着（仅手动喊出）</b><span>平时安静留在两层小家里</span></div>
+              <div class="radio-dot"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Core Card 2: SFX, Music Beat Groove, Haptics & Notification Knock -->
+      <div class="card">
+        <div class="card-title">🎵 声效、听歌与消息提醒</div>
+
+        <div class="switch-row">
+          <div class="switch-info">
+            <b>🎵 听歌打节拍 & 飘音符</b>
+            <span>放歌时她会全身跟着节奏晃动打拍子，头顶飘起彩色小音符（支持蓝牙耳机与主流音乐软件）</span>
+          </div>
+          <label class="toggle"><input type="checkbox" id="sw-music-groove"><span class="slider"></span></label>
+        </div>
+        <div style="display:flex;justify-content:flex-end;padding:4px 0 8px;border-bottom:1px solid var(--line);">
+          <button type="button" class="btn-sm" id="btn-test-music-groove">🎵 试看打节拍飘音符</button>
+        </div>
+
+        <div class="switch-row">
+          <div class="switch-info">
+            <b>🔊 轻拟声效（敲玻璃 / 小碎步 / 泡泡啵啵）</b>
+            <span>柔和治愈的木琴与拟声反馈，绝不打断音乐播放</span>
+          </div>
+          <label class="toggle"><input type="checkbox" id="sw-sfx"><span class="slider"></span></label>
+        </div>
+        <div id="sfx-detail-box" style="padding:8px 0 6px;border-bottom:1px solid var(--line);">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px;">
+            <span style="font-size:12px;font-weight:700;color:var(--muted);">轻音效音量</span>
+            <button type="button" class="btn-sm" id="btn-preview-sfx">🔊 试听</button>
+          </div>
+          <div class="seg c3" id="sfx-vol-seg">
+            <button type="button" data-val="0.35">轻柔</button>
+            <button type="button" data-val="0.60">适中</button>
+            <button type="button" data-val="0.88">清晰</button>
+          </div>
+          <div class="switch-row" style="border-bottom:0;padding:8px 0 2px;">
+            <div class="switch-info">
+              <b>手机静音 / 震动模式自动消音</b>
+              <span>开会或上课切静音时自动保持安静</span>
+            </div>
+            <label class="toggle"><input type="checkbox" id="sw-sfx-silent"><span class="slider"></span></label>
+          </div>
+        </div>
+
+        <div class="switch-row">
+          <div class="switch-info">
+            <b>📳 细腻马达微震动反馈</b>
+            <span>敲玻璃、着陆、滑滑梯与吹泡泡时的轻触手感</span>
+          </div>
+          <label class="toggle"><input type="checkbox" id="sw-haptics"><span class="slider"></span></label>
+        </div>
+
+        <div class="switch-row" style="border-bottom:0;">
+          <div class="switch-info">
+            <b>🚪 来消息敲屏幕提醒</b>
+            <span>微信 / 短信 / QQ / 办公来消息时敲玻璃喊你（不读正文）</span>
+          </div>
+          <label class="toggle"><input type="checkbox" id="sw-notify-knock"><span class="slider"></span></label>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:2px;">
+          <span class="pill warn" id="notify-status-pill">待开权限</span>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn-sm" id="btn-open-notify-perm">开通知权</button>
+            <button type="button" class="btn-sm pri" id="btn-test-notify-knock">🚪 试敲一次</button>
+          </div>
+        </div>
+        <details class="sub-fold">
+          <summary><span>细分提醒来源（微信 / 短信 / 办公 / 发件人）</span><span class="fold-chev">▸</span></summary>
+          <div class="sub-fold-body">
+            <div class="switch-row">
+              <div class="switch-info"><b>聊天消息（微信 / QQ / 小红书 / 抖音）</b><span>有新消息时敲玻璃喊你</span></div>
+              <label class="toggle"><input type="checkbox" id="sw-notify-chat"><span class="slider"></span></label>
+            </div>
+            <div class="switch-row">
+              <div class="switch-info"><b>短信与未接来电</b><span>提醒验证码或漏接电话，不读验证码数字</span></div>
+              <label class="toggle"><input type="checkbox" id="sw-notify-sms"><span class="slider"></span></label>
+            </div>
+            <div class="switch-row">
+              <div class="switch-info"><b>工作与邮件（企微 / 钉钉 / 飞书 / 邮箱）</b><span>办公消息提醒</span></div>
+              <label class="toggle"><input type="checkbox" id="sw-notify-work"><span class="slider"></span></label>
+            </div>
+            <div class="switch-row">
+              <div class="switch-info"><b>播报发信人称呼</b><span>关闭后仅提示「微信来新消息啦」</span></div>
+              <label class="toggle"><input type="checkbox" id="sw-notify-sender"><span class="slider"></span></label>
+            </div>
+            <div class="switch-row" style="border-bottom:0;">
+              <div class="switch-info"><b>其他普通应用通知</b><span>默认关闭，防广告频繁敲屏</span></div>
+              <label class="toggle"><input type="checkbox" id="sw-notify-other"><span class="slider"></span></label>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <!-- Core Card 3: Active Screen-Watching + Visual No-Read App Checklist -->
+      <div class="card">
+        <div class="card-title">
+          <span>👀 主动陪刷与不读屏名单</span>
+          <span class="pill" id="watch-status-pill">开启中</span>
+        </div>
+        <p class="card-sub">刷视频/逛帖子时她偶尔瞄一眼并吐槽或大笑（画面没变不调用，截图永不落盘）。</p>
+        <div class="switch-row">
+          <div class="switch-info">
+            <b>开启主动看屏陪刷</b>
+            <span>需开启无障碍「眼睛看屏」与识图模型</span>
+          </div>
+          <label class="toggle"><input type="checkbox" id="sw-active-watch"><span class="slider"></span></label>
+        </div>
+        <div style="margin-top:10px;">
+          <div style="font-size:12.5px;font-weight:700;color:var(--muted);margin-bottom:5px;">检查频率</div>
+          <div class="seg" id="watch-sec-seg" style="grid-template-columns:repeat(5,1fr);">
+            <button type="button" data-val="30">30秒</button>
+            <button type="button" data-val="45">45秒</button>
+            <button type="button" data-val="60">1分钟</button>
+            <button type="button" data-val="120">2分钟</button>
+            <button type="button" data-val="300">5分钟</button>
+          </div>
+        </div>
+        <div style="margin-top:10px;">
+          <div style="font-size:12.5px;font-weight:700;color:var(--muted);margin-bottom:5px;">搭话活跃度</div>
+          <div class="seg c3" id="watch-chat-seg">
+            <button type="button" data-val="quiet">安静克制</button>
+            <button type="button" data-val="normal">恰到好处</button>
+            <button type="button" data-val="lively">话多活泼</button>
+          </div>
+        </div>
+
+        <!-- Dedicated Visual "No-Read" App Checklist (stays on screen, does NOT read screen!) -->
+        <details class="sub-fold" id="fold-noread-apps" style="margin-top:11px;">
+          <summary>
+            <span>🤫 陪刷不读屏软件列表</span>
+            <span style="display:flex;align-items:center;gap:6px;">
+              <span class="pill ok" id="noread-count-pill">已选 0 个</span>
+              <span class="fold-chev">▸</span>
+            </span>
+          </summary>
+          <div class="sub-fold-body">
+            <p class="card-sub" style="margin-bottom:7px;">
+              <b>与「隐私不能看」不同：</b>这里勾选的软件里，她<b>依然留在屏幕上陪你</b>不会躲走，但<b>绝不读取或截屏画面</b>（例如想让她陪着聊微信但不偷看聊天内容）。
+            </p>
+            <div class="app-search-row">
+              <input type="text" class="input" id="noread-search" placeholder="搜索软件，如 微信 / QQ / 飞书…">
+              <button type="button" class="btn-sm" id="btn-reload-noread">刷新</button>
+            </div>
+            <div class="app-filter-chips" id="noread-filter-chips">
+              <button type="button" data-filter="all" class="on">全部软件</button>
+              <button type="button" data-filter="checked">已选不读屏</button>
+              <button type="button" data-filter="chat">聊天软件</button>
+            </div>
+            <div class="app-list" id="noread-app-list">
+              <div class="app-empty">正在读取手机上的软件列表…</div>
+            </div>
+          </div>
+        </details>
+
+        <div class="btn-row" style="margin-top:10px;">
+          <button type="button" class="btn pri" id="btn-watch-now">👀 试一次陪刷瞄屏</button>
+          <button type="button" class="btn" id="btn-screen-interact">🏃 试跑屏互动</button>
+        </div>
+      </div>
+
+      <div class="sec-divider">进阶玩法与细节（按需展开）</div>
+
+      <!-- Collapsible 1: Dynamic Island Playground -->
+      <details class="fold-card">
+        <summary>
+          <span class="fold-sum-left">🏝️ 灵动岛互动与校准</span>
+          <span class="fold-sum-right">
+            <span class="pill ok" id="island-status-pill">已识别</span>
+            <span class="fold-chev">▸</span>
+          </span>
+        </summary>
+        <div class="fold-body">
+          <p class="card-sub">拎到顶部挖孔附近松手她会双手挂岛荡秋千，听歌时也可自动跳上去挂着晃腿。</p>
+          <div class="switch-row">
+            <div class="switch-info"><b>启用灵动岛互动</b><span>挂岛荡秋千、拖拽吸附与零食反弹</span></div>
+            <label class="toggle"><input type="checkbox" id="sw-dynamic-island"><span class="slider"></span></label>
+          </div>
+          <div class="switch-row">
+            <div class="switch-info"><b>听歌时自动跳上去挂岛</b><span>放歌时蹦到音乐胶囊下面晃腿冒音符</span></div>
+            <label class="toggle"><input type="checkbox" id="sw-island-music"><span class="slider"></span></label>
+          </div>
+          <div class="switch-row">
+            <div class="switch-info"><b>灵动岛秘密树洞</b><span>从岛下探头偷看 & 躲猫猫藏进岛里</span></div>
+            <label class="toggle"><input type="checkbox" id="sw-island-peek"><span class="slider"></span></label>
+          </div>
+          <div style="margin-top:9px;">
+            <div style="font-size:12.5px;font-weight:700;color:var(--muted);margin-bottom:5px;">胶囊宽度微调</div>
+            <div class="seg c4" id="island-width-seg">
+              <button type="button" data-val="104">窄 104</button>
+              <button type="button" data-val="126">默认 126</button>
+              <button type="button" data-val="154">宽 154</button>
+              <button type="button" data-val="184">大胶囊</button>
+            </div>
+          </div>
+          <div style="margin-top:9px;">
+            <div style="font-size:12.5px;font-weight:700;color:var(--muted);margin-bottom:5px;">抓手底沿微调</div>
+            <div class="seg c4" id="island-offset-seg">
+              <button type="button" data-val="0">偏高 0</button>
+              <button type="button" data-val="4">默认 +4</button>
+              <button type="button" data-val="10">偏低 +10</button>
+              <button type="button" data-val="16">更低 +16</button>
+            </div>
+          </div>
+          <div class="btn-row" style="margin-top:10px;">
+            <button type="button" class="btn pri" id="btn-island-hang-now">🐒 跳去抓灵动岛</button>
+            <button type="button" class="btn" id="btn-island-peek-now">🕳️ 从岛里探头</button>
+          </div>
+        </div>
+      </details>
+
+      <!-- Collapsible 2: Invisible Ledges & Slides -->
+      <details class="fold-card">
+        <summary>
+          <span class="fold-sum-left">🎢 隐形落脚线与滑滑梯</span>
+          <span class="fold-sum-right">
+            <span class="pill" id="ledge-count-pill">0 条</span>
+            <span class="fold-chev">▸</span>
+          </span>
+        </summary>
+        <div class="fold-body">
+          <p class="card-sub">平时完全隐身不挡点击，她能在水平线上散步跳跃、顺着斜线滑滑梯！</p>
+          <div class="seg c2" id="ledge-tool-seg">
+            <button type="button" data-val="flat" class="on">━ 水平落脚线</button>
+            <button type="button" data-val="slide">╲ 斜线滑梯</button>
+          </div>
+          <div class="ledge-pad-wrap">
+            <div class="ledge-phone-frame">
+              <div class="ledge-phone-notch"></div>
+              <canvas id="ledge-canvas" width="408" height="688"></canvas>
+            </div>
+          </div>
+          <div class="btn-row" style="margin-top:8px;">
+            <button type="button" class="btn pri" id="btn-edit-ledges-screen">✏️ 贴真实屏幕精准画</button>
+          </div>
+          <div class="btn-row" style="margin-top:7px;">
+            <button type="button" class="btn" id="btn-hop-ledge">🦘 跳去玩</button>
+            <button type="button" class="btn" id="btn-sample-ledges">✨ 放示例</button>
+            <button type="button" class="btn" id="btn-clear-ledges" style="color:var(--danger);">清空</button>
+          </div>
+          <div class="switch-row" style="border-bottom:0;margin-top:6px;">
+            <div class="switch-info"><b>拖拽她时微弱显示虚线轮廓</b><span>松手后立刻彻底隐身</span></div>
+            <label class="toggle"><input type="checkbox" id="sw-drag-ledge-guides"><span class="slider"></span></label>
+          </div>
+        </div>
+      </details>
+
+      <!-- Collapsible 3: Edges, Summoning & Extra Behavioral Tweaks -->
+      <details class="fold-card">
+        <summary>
+          <span class="fold-sum-left">⚙️ 探头方向、快捷召唤与更多细节</span>
+          <span class="fold-sum-right"><span class="fold-chev">▸</span></span>
+        </summary>
+        <div class="fold-body">
+          <div style="font-size:12.5px;font-weight:700;color:var(--muted);margin-bottom:6px;">允许探头的屏幕边缘</div>
+          <div class="phone-picker-wrap">
+            <div class="phone-grid">
+              <div></div>
+              <button type="button" class="edge-btn h" id="edge-top" data-edge="top">上边</button>
+              <div></div>
+              <button type="button" class="edge-btn v" id="edge-left" data-edge="left">左边</button>
+              <div class="phone-body">
+                <div class="phone-notch"></div>
+                <span>🫣</span>
+                <small>点击四周边缘<br>切换探头方向</small>
+              </div>
+              <button type="button" class="edge-btn v" id="edge-right" data-edge="right">右边</button>
+              <div></div>
+              <button type="button" class="edge-btn h" id="edge-bottom" data-edge="bottom">下边</button>
+              <div></div>
+            </div>
+          </div>
+
+          <div class="switch-row">
+            <div class="switch-info"><b>侧边隐形敲门条</b><span>隐藏时双击侧边细线即可喊她出来</span></div>
+            <label class="toggle"><input type="checkbox" id="sw-edge-knock"><span class="slider"></span></label>
+          </div>
+          <div class="switch-row">
+            <div class="switch-info"><b>轻摇手机召唤</b><span>隐藏且亮屏时轻摇两下喊出（锁屏零耗电）</span></div>
+            <label class="toggle"><input type="checkbox" id="sw-shake-summon"><span class="slider"></span></label>
+          </div>
+          <div class="switch-row">
+            <div class="switch-info"><b>滑动屏幕与翻转手机协动 ✨</b><span>左右滑屏像溜冰滑行，歪斜手机张手保持平衡</span></div>
+            <label class="toggle"><input type="checkbox" id="sw-screen-motion"><span class="slider"></span></label>
+          </div>
+          <div class="switch-row">
+            <div class="switch-info"><b>感知手机状态（电量 / 充电 / 深夜）</b><span>低电量犯困、插电满血、深夜暖心提醒</span></div>
+            <label class="toggle"><input type="checkbox" id="sw-phone-state"><span class="slider"></span></label>
+          </div>
+          <div class="switch-row">
+            <div class="switch-info"><b>点击桌宠冒出「👁️ 眼睛」</b><span>点眼睛时才截当前屏幕给她看</span></div>
+            <label class="toggle"><input type="checkbox" id="sw-eye"><span class="slider"></span></label>
+          </div>
+          <div class="switch-row">
+            <div class="switch-info"><b>感知当前软件与时长</b><span>定时了解你在看啥并自主决定反应</span></div>
+            <label class="toggle"><input type="checkbox" id="sw-aware"><span class="slider"></span></label>
+          </div>
+          <div class="switch-row">
+            <div class="switch-info"><b>物理互动由模型实时回应</b><span>拖边、喊出、晃动时现想台词</span></div>
+            <label class="toggle"><input type="checkbox" id="sw-ai-react"><span class="slider"></span></label>
+          </div>
+          <div class="switch-row">
+            <div class="switch-info"><b>亮屏静置自己溜达</b><span>手机放着一会儿她会自己散步看四周</span></div>
+            <label class="toggle"><input type="checkbox" id="sw-idle-wander"><span class="slider"></span></label>
+          </div>
+          <div class="switch-row">
+            <div class="switch-info"><b>刷手机时偶尔邀你玩小游戏</b><span>不想玩不理她，11 秒自动收起</span></div>
+            <label class="toggle"><input type="checkbox" id="sw-game-invite"><span class="slider"></span></label>
+          </div>
+          <div class="switch-row">
+            <div class="switch-info"><b>静置时允许自动跑屏互动</b><span>走去坐到输入框上或指着帖子吐槽</span></div>
+            <label class="toggle"><input type="checkbox" id="sw-auto-screen-interact"><span class="slider"></span></label>
+          </div>
+          <div class="switch-row">
+            <div class="switch-info"><b>自动整理记忆 & 跟进约定</b><span>后台提炼长期记忆，到期主动问候</span></div>
+            <label class="toggle"><input type="checkbox" id="sw-auto-tidy"><span class="slider"></span></label>
+          </div>
+
+          <div style="margin-top:10px;">
+            <div style="font-size:12.5px;font-weight:700;color:var(--muted);margin-bottom:5px;">后台自主决定间隔</div>
+            <div class="seg c3" id="interval-seg">
+              <button type="button" data-val="2">2 分钟(测)</button>
+              <button type="button" data-val="5">5 分钟</button>
+              <button type="button" data-val="10">10 分钟</button>
+              <button type="button" data-val="20">20 分钟</button>
+              <button type="button" data-val="30">30 分钟</button>
+              <button type="button" data-val="60">60 分钟</button>
+            </div>
+          </div>
+
+          <div style="margin-top:10px;">
+            <div style="font-size:12.5px;font-weight:700;color:var(--muted);margin-bottom:5px;">戳她 / 摸头时的回应方式</div>
+            <div class="seg c3" id="poke-mode-seg">
+              <button type="button" data-val="after_n">连戳后模型回</button>
+              <button type="button" data-val="local_only">仅本地快回</button>
+              <button type="button" data-val="always_ai">每次模型回</button>
+            </div>
+            <div id="poke-thresh-wrap" style="margin-top:7px;">
+              <div class="seg c3" id="poke-thresh-seg">
+                <button type="button" data-val="2">连戳 2 次</button>
+                <button type="button" data-val="3">连戳 3 次</button>
+                <button type="button" data-val="4">连戳 4 次</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="btn-row" style="margin-top:10px;">
+            <button type="button" class="btn" id="btn-proactive-chat">💬 试一次敲屏主动聊</button>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <!-- TAB 3: CHARACTER CARD -->
+    <section class="pane" id="pane-card">
+      <div class="card">
+        <div class="card-title">
+          <span style="white-space:nowrap;">3D 角色外观</span>
+          <span class="pill ok" id="model-active-pill" style="white-space:nowrap;">Claude 暖橘书卷</span>
+        </div>
+        <p class="card-sub" style="margin-bottom:6px;">点下方画风或角色可实时预览 3D 效果，左右滑动 360° 旋转，点她互动。</p>
+
+        <div id="card-stage-home">
+          <div class="preview-stage" id="model-preview-stage">
+            <div class="preview-hud">
+              <span class="preview-badge" id="preview-style-badge">🧸 立体手办 · Claude 暖橘书卷</span>
+              <div class="preview-hud-right">
+                <button type="button" class="preview-zoom-btn" id="preview-zoom-btn">🔍 特写</button>
+                <button type="button" class="preview-hint" id="preview-spin-hint">↔ 滑转 360°</button>
+              </div>
+            </div>
+            <div class="preview-canvas" id="model-preview-canvas"></div>
+            <div class="preview-loading" id="preview-loading">加载 3D 预览…</div>
+            <div class="preview-poses" id="preview-poses">
+              <button type="button" data-pose="idle" class="on">待机</button>
+              <button type="button" data-pose="walk">走路</button>
+              <button type="button" data-pose="sit">坐姿</button>
+              <button type="button" data-pose="greet_01">挥手</button>
+              <button type="button" data-pose="heart_short">比心</button>
+              <button type="button" data-eye="happy">笑眼 ^ ^</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="style-grid" id="render-style-seg">
+          <button type="button" data-val="figurine">🧸 立体手办</button>
+          <button type="button" data-val="crayon">🖍️ 手绘蜡笔</button>
+          <button type="button" data-val="cel">🎨 日系番剧</button>
+          <button type="button" data-val="watercolor">💧 水彩绘本</button>
+          <button type="button" data-val="pixel">👾 复古像素</button>
+          <button type="button" data-val="pearl">🫧 珠光果冻</button>
+          <button type="button" data-val="halftone">📰 漫画网点</button>
+          <button type="button" data-val="felt">🧶 羊毛毡</button>
+          <button type="button" data-val="hologram">🌌 赛博全息</button>
+        </div>
+
+        <div class="model-grid" id="model-grid">
+          <button type="button" class="model-card" data-model="her_v2">
+            <div class="model-thumb-wrap">
+              <img src="./thumbs/her_v2.jpg" alt="Claude 暖橘书卷">
+              <span class="model-check">使用中</span>
+            </div>
+            <div class="model-name">Claude 暖橘</div>
+            <div class="model-desc">针织向日葵</div>
+          </button>
+          <button type="button" class="model-card gemini" data-model="gemini_cat">
+            <div class="model-thumb-wrap">
+              <img src="./thumbs/gemini_cat.jpg" alt="Gemini 星耀猫娘">
+              <span class="model-check">使用中</span>
+            </div>
+            <div class="model-name">Gemini 猫娘</div>
+            <div class="model-desc">蓝紫猫耳尾</div>
+          </button>
+          <button type="button" class="model-card gemini" data-model="qwen_goth">
+            <div class="model-thumb-wrap">
+              <img src="./thumbs/qwen_goth.jpg" alt="Qwen 哥特双马尾">
+              <span class="model-check">使用中</span>
+            </div>
+            <div class="model-name">Qwen 双马尾</div>
+            <div class="model-desc">哥特蕾丝裙</div>
+          </button>
+          <button type="button" class="model-card" data-model="deepseek_whale">
+            <div class="model-thumb-wrap">
+              <img src="./thumbs/deepseek_whale.jpg" alt="DeepSeek 深海鲸尾">
+              <span class="model-check">使用中</span>
+            </div>
+            <div class="model-name">DeepSeek 鲸</div>
+            <div class="model-desc">水手大鲸尾</div>
+          </button>
+          <button type="button" class="model-card" data-model="gpt_dragon">
+            <div class="model-thumb-wrap">
+              <img src="./thumbs/gpt_dragon.jpg" alt="GPT 薄荷小龙娘">
+              <span class="model-check">使用中</span>
+            </div>
+            <div class="model-name">GPT 小龙娘</div>
+            <div class="model-desc">龙角精灵耳</div>
+          </button>
+          <div class="model-grid-label">电脑小窝的家人</div>
+          <button type="button" class="model-card" data-model="home_claude">
+            <div class="model-thumb-wrap">
+              <img src="./thumbs/home_claude.jpg" alt="Claude 向日葵">
+              <span class="model-check">使用中</span>
+            </div>
+            <div class="model-name">Claude 原版</div>
+            <div class="model-desc">橘发向日葵</div>
+          </button>
+          <button type="button" class="model-card" data-model="home_codex">
+            <div class="model-thumb-wrap">
+              <img src="./thumbs/home_codex.jpg" alt="Codex 小熊帽">
+              <span class="model-check">使用中</span>
+            </div>
+            <div class="model-name">Codex 熊帽</div>
+            <div class="model-desc">黑发熊耳帽</div>
+          </button>
+          <button type="button" class="model-card" data-model="home_codex_dragon">
+            <div class="model-thumb-wrap">
+              <img src="./thumbs/home_codex_dragon.jpg" alt="Codex 白龙">
+              <span class="model-check">使用中</span>
+            </div>
+            <div class="model-name">Codex 白龙</div>
+            <div class="model-desc">淡紫龙角翼</div>
+          </button>
+          <button type="button" class="model-card" data-model="home_grok">
+            <div class="model-thumb-wrap">
+              <img src="./thumbs/home_grok.jpg" alt="Grok 银发猫帽">
+              <span class="model-check">使用中</span>
+            </div>
+            <div class="model-name">Grok 银发</div>
+            <div class="model-desc">银发红挑染</div>
+          </button>
+          <button type="button" class="model-card" data-model="home_grok_blonde">
+            <div class="model-thumb-wrap">
+              <img src="./thumbs/home_grok_blonde.jpg" alt="Grok 金发">
+              <span class="model-check">使用中</span>
+            </div>
+            <div class="model-name">Grok 金发</div>
+            <div class="model-desc">金卷发哥特</div>
+          </button>
+          <button type="button" class="model-card" data-model="home_deepseek">
+            <div class="model-thumb-wrap">
+              <img src="./thumbs/home_deepseek.jpg" alt="DeepSeek 鲸鱼帽">
+              <span class="model-check">使用中</span>
+            </div>
+            <div class="model-name">DeepSeek 鲸帽</div>
+            <div class="model-desc">冰蓝鲸鱼帽</div>
+          </button>
+        </div>
+        <div class="model-extra">
+          <span>外观与下方角色卡相互独立；也可以一键套用当前角色的推荐人设：</span>
+          <button type="button" class="btn-sm" id="btn-apply-gemini-persona">套用当前角色人设</button>
+        </div>
+
+        <div class="acc-section">
+          <div class="acc-head">
+            <b>🎀 随身 3D 穿搭间（头饰 · 眼镜 · 手持）</b>
+            <span class="acc-coins" id="acc-coins-badge">⭐ 0</span>
+          </div>
+          <p class="card-sub" style="margin-bottom:8px;">进入大屏穿搭管理页：人物固定在上方、全部装饰在下方，点一下立即 3D 试戴并同步到手机桌面和小家。</p>
+          <div class="acc-summary-row" id="acc-summary-row"></div>
+          <div class="btn-row">
+            <button type="button" class="btn pri" id="btn-open-wardrobe">✨ 打开大屏穿搭间（实时 3D 预览）</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">她的角色卡</div>
+        <p class="card-sub">决定她怎么和你说话、在两层小盒子里是什么性格，以及去朋友家串门时的样子。</p>
+        <div class="field">
+          <label>她的名字</label>
+          <input type="text" class="input" id="her-name" placeholder="例如：小窝 / 阿满">
+        </div>
+        <div class="field">
+          <label>她怎么称呼你</label>
+          <input type="text" class="input" id="owner-name" placeholder="例如：小明 / 你">
+        </div>
+        <div class="field">
+          <label>性格与说话风格</label>
+          <textarea class="textarea" id="persona" placeholder="写下她的性格、口癖、小爱好…"></textarea>
+          <div class="model-hints" id="persona-presets"></div>
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn pri" id="btn-save-card">保存角色卡</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: PERMISSIONS & PRIVACY -->
+    <section class="pane" id="pane-perm">
+      <div class="card">
+        <div class="card-title">系统权限清单</div>
+        <p class="card-sub">每项权限都有清晰用途，按需开启即可。</p>
+        <div class="perm-row">
+          <div class="perm-info">
+            <b>显示在其他应用上层（悬浮窗）</b>
+            <span>必须：让她能从屏幕边缘探头与弹出悬浮聊天</span>
+          </div>
+          <span class="pill" id="p-overlay-tag"></span>
+          <button type="button" class="btn-sm pri" id="p-overlay-go">去开启</button>
+        </div>
+        <div class="perm-row">
+          <div class="perm-info">
+            <b>应用使用情况权限</b>
+            <span>可选：知道你当前打开的软件名与连续观看时长</span>
+          </div>
+          <span class="pill" id="p-usage-tag"></span>
+          <button type="button" class="btn-sm pri" id="p-usage-go">去开启</button>
+        </div>
+        <div class="perm-row">
+          <div class="perm-info">
+            <b>无障碍「👁️ 眼睛看屏」</b>
+            <span id="p-eye-desc">可选：用于看屏、滑动滑冰动画、桌面翻页躲猫猫；按下方步骤固定后台后日常无需重开</span>
+          </div>
+          <span class="pill" id="p-eye-tag"></span>
+          <button type="button" class="btn-sm pri" id="p-eye-go">去开启</button>
+        </div>
+        <div class="perm-row">
+          <div class="perm-info">
+            <b>通知使用权「🚪 消息敲屏提醒」</b>
+            <span id="p-notify-desc">可选：感知微信/短信/QQ来消息时敲屏幕喊你，不读私密正文、自动跳过银行支付通知</span>
+          </div>
+          <span class="pill" id="p-notify-tag"></span>
+          <button type="button" class="btn-sm pri" id="p-notify-go">去开启</button>
+        </div>
+        <div class="perm-row">
+          <div class="perm-info">
+            <b>通知权限</b>
+            <span>推荐：在下拉通知栏里随时一键叫她探头或藏起来</span>
+          </div>
+          <span class="pill" id="p-note-tag"></span>
+          <button type="button" class="btn-sm pri" id="p-note-go">允许</button>
+        </div>
+        <div class="perm-row">
+          <div class="perm-info">
+            <b>忽略电池优化</b>
+            <span>推荐：防止手机锁屏一晚后把偶发探头服务杀掉</span>
+          </div>
+          <span class="pill" id="p-bat-tag"></span>
+          <button type="button" class="btn-sm pri" id="p-bat-go">去设置</button>
+        </div>
+      </div>
+
+      <details class="fold-card" id="fold-honor-keepalive">
+        <summary>
+          <span class="fold-sum-left">🛡️ 荣耀 / 国产手机固定后台防掉权限</span>
+          <span class="fold-sum-right"><span class="fold-chev">▸</span></span>
+        </summary>
+        <div class="fold-body">
+          <p class="card-sub" style="margin-bottom:10px;">
+            <b>1. 固定后台（只需设一次）：</b>打开「应用启动管理」→ 找到<b>小窝</b> → 关闭自动管理，打开<b>允许自启动、关联启动、后台活动</b>，多任务卡片下拉加锁 🔒。<br>
+            <b>2. 覆盖安装说明：</b>日常开关和锁屏都不会掉权限；仅覆盖安装新包时 Android 安全机制会自动断开无障碍一次。
+          </p>
+          <div class="btn-row" style="margin-bottom:8px;">
+            <button type="button" class="btn pri" id="p-startup-mgr">🔒 一键打开「应用启动管理」</button>
+          </div>
+          <button type="button" class="btn" id="p-app-detail" style="width:100%;">打开小窝的系统应用详情页</button>
+        </div>
+      </details>
+
+      <div class="card" id="card-app-blocklist">
+        <div class="card-title">
+          <span>🙈 不能看的隐私软件（打开会藏起来）</span>
+          <span class="pill ok" id="blocked-count-pill">已勾选 0 个</span>
+        </div>
+        <p class="card-sub">勾选不想让她看到的软件——点开时她会害羞说「哎呀我不能看我不能看」并立刻藏起来，离开后再回来。银行、支付、密码页已默认内置保护。</p>
+        <div class="app-search-row">
+          <input type="text" class="input" id="app-search" placeholder="搜索软件，如 相册 / 备忘录 / 微信…">
+          <button type="button" class="btn-sm" id="btn-reload-apps">刷新</button>
+        </div>
+        <div class="app-filter-chips" id="app-filter-chips">
+          <button type="button" data-filter="all" class="on">全部软件</button>
+          <button type="button" data-filter="blocked">仅看已勾选</button>
+          <button type="button" data-filter="builtin">内置保护</button>
+        </div>
+        <div class="app-list" id="app-list">
+          <div class="app-empty">正在读取手机上的软件列表…</div>
+        </div>
+        <div class="btn-row" style="margin-top:10px;">
+          <button type="button" class="btn pri" id="btn-test-shy-hide">🙈 预览害羞藏起来</button>
+        </div>
+        <details class="adv-box">
+          <summary>高级：手动补充应用包名</summary>
+          <div class="field" style="margin-top:8px;">
+            <textarea class="textarea" id="extra-blacklist" style="min-height:60px;" placeholder="例如：com.tencent.mm, com.example.secret"></textarea>
+          </div>
+          <div class="btn-row">
+            <button type="button" class="btn" id="btn-save-blacklist">保存手动包名</button>
+          </div>
+        </details>
+      </div>
+
+      <div class="card" id="card-focus-whitelist">
+        <div class="card-title">
+          <span>🔒 专注锁屏白名单（锁机期间放行）</span>
+          <span class="pill ok" id="focus-wl-count-pill">已选 0 个</span>
+        </div>
+        <p class="card-sub">在小家点「🔒 专注」开启管手机锁屏后，勾选在这里的软件仍可正常使用（电话、联系人与闹钟已自动放行），其余软件点开会被她立刻锁屏拦住！</p>
+        <div class="app-search-row">
+          <input type="text" class="input" id="focus-wl-search" placeholder="搜索要放行的软件，如 词典 / 微信 / 计算器…">
+          <button type="button" class="btn-sm" id="btn-reload-focus-wl">刷新</button>
+        </div>
+        <div class="app-filter-chips" id="focus-wl-filter-chips">
+          <button type="button" data-filter="all" class="on">全部软件</button>
+          <button type="button" data-filter="allowed">已放行</button>
+        </div>
+        <div class="app-list" id="focus-wl-list">
+          <div class="app-empty">正在读取手机上的软件列表…</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ADD / EDIT API CONNECTION SHEET -->
+  <div class="backdrop" id="sheet-backdrop">
+    <div class="sheet" role="dialog" aria-modal="true">
+      <div class="sheet-bar"></div>
+      <div class="sheet-head">
+        <h2 id="sheet-title">添加模型连接</h2>
+        <button type="button" class="btn-sm" id="sheet-close">取消</button>
+      </div>
+
+      <div class="field">
+        <label>选择服务商模板（点一下自动填充）</label>
+        <div class="provider-chips" id="sheet-providers" style="margin-top:0;"></div>
+      </div>
+
+      <div class="field">
+        <label>接口协议</label>
+        <div class="seg c2" id="sheet-protocol">
+          <button type="button" data-val="openai" class="on">OpenAI 兼容</button>
+          <button type="button" data-val="anthropic">Claude 原生</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>连接名称</label>
+        <input type="text" class="input" id="f-name" placeholder="例如：DeepSeek / 我的 Claude">
+      </div>
+
+      <div class="field">
+        <label>接口地址（Base URL）</label>
+        <input type="url" class="input" id="f-url" placeholder="https://api.openai.com/v1">
+      </div>
+
+      <div class="field">
+        <label id="f-key-label">API Key（仅保存在手机本地）</label>
+        <div class="key-wrap">
+          <input type="password" class="input" id="f-key" placeholder="sk-...">
+          <button type="button" class="btn-sm" id="f-key-toggle">显示</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>模型名</label>
+        <div class="key-wrap">
+          <input type="text" class="input" id="f-model" placeholder="gpt-4.1-mini / gemini-2.5-flash">
+          <button type="button" class="btn-sm pri" id="btn-fetch-models">获取模型列表</button>
+        </div>
+        <div class="conn-test-msg" id="fetch-models-msg"></div>
+        <div class="fetched-models-box" id="fetched-models-box">
+          <div class="fetched-models-head">
+            <span id="fetched-models-count">可用模型</span>
+            <button type="button" class="btn-sm" id="btn-close-models" style="padding:3px 8px;font-size:11px;">收起</button>
+          </div>
+          <input type="text" class="input" id="f-model-search" placeholder="输入关键字筛选，如 gemini / pro / gpt / claude…" style="padding:7px 10px;font-size:13px;">
+          <div class="fetched-models-list" id="fetched-models-list"></div>
+        </div>
+        <div class="model-hints" id="sheet-model-hints"></div>
+      </div>
+
+      <div class="switch-row" style="border-bottom:0; padding:4px 0 8px;">
+        <div class="switch-info">
+          <b>支持识图（多模态视觉）</b>
+          <span>开启后可用于「点击 👁️ 眼睛看屏」</span>
+        </div>
+        <label class="toggle"><input type="checkbox" id="f-vision" checked><span class="slider"></span></label>
+      </div>
+
+      <div class="conn-test-msg" id="sheet-test-msg"></div>
+
+      <div class="btn-row">
+        <button type="button" class="btn" id="sheet-test">测试连接</button>
+        <button type="button" class="btn pri" id="sheet-save">保存连接</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- FULL-SCREEN SPLIT WARDROBE PAGE (Character FIXED on top, Head/Face/Hand Decorations SCROLLABLE below) -->
+  <section class="wardrobe-page" id="wardrobe-page" aria-hidden="true">
+    <div class="wd-header">
+      <button type="button" class="btn-sm" id="wd-close">← 返回</button>
+      <div class="wd-title">🎀 随身穿搭间</div>
+      <div class="wd-head-right">
+        <span class="acc-coins" id="wd-coins-badge">⭐ 0</span>
+        <button type="button" class="btn-sm" id="wd-clear-all">卸下</button>
+      </div>
+    </div>
+
+    <div class="wd-stage-slot" id="wardrobe-stage-slot"></div>
+
+    <div class="wd-slots-bar" id="wd-slots-bar"></div>
+
+    <div class="wd-tryon-bar" id="wd-tryon-bar">
+      <div class="wd-tryon-info" id="wd-tryon-info">👀 正在试戴未解锁配饰</div>
+      <div class="wd-tryon-acts">
+        <button type="button" class="wd-tryon-btn cancel" id="wd-tryon-cancel">取消试戴</button>
+        <button type="button" class="wd-tryon-btn buy" id="wd-tryon-buy">⭐ 解锁穿戴</button>
+      </div>
+    </div>
+
+    <div class="wd-drawer">
+      <div class="wd-filter-bar" id="wd-filter-tabs">
+        <button type="button" data-filter="all" class="on">✨ 全部</button>
+        <button type="button" data-filter="head">👑 头饰</button>
+        <button type="button" data-filter="face">👓 眼镜</button>
+        <button type="button" data-filter="hand">🧋 手持</button>
+      </div>
+      <div class="wd-scroll" id="wd-scroll-body">
+        <div id="wd-sections-root"></div>
+        <div class="wd-char-box">
+          <div class="wd-sec-head" style="margin-bottom:2px;">
+            <span class="wd-sec-title">👗 快速切换试穿角色</span>
+            <span class="wd-sec-meta">11位角色通用全部配饰</span>
+          </div>
+          <div class="wd-char-strip" id="wd-char-strip">
+            <button type="button" class="wd-char-btn" data-model="her_v2"><img src="./thumbs/her_v2.jpg" alt="Claude"><span>Claude</span></button>
+            <button type="button" class="wd-char-btn" data-model="gemini_cat"><img src="./thumbs/gemini_cat.jpg" alt="Gemini"><span>Gemini</span></button>
+            <button type="button" class="wd-char-btn" data-model="qwen_goth"><img src="./thumbs/qwen_goth.jpg" alt="Qwen"><span>Qwen</span></button>
+            <button type="button" class="wd-char-btn" data-model="deepseek_whale"><img src="./thumbs/deepseek_whale.jpg" alt="DeepSeek"><span>DeepSeek</span></button>
+            <button type="button" class="wd-char-btn" data-model="gpt_dragon"><img src="./thumbs/gpt_dragon.jpg" alt="GPT"><span>GPT</span></button>
+            <button type="button" class="wd-char-btn" data-model="home_claude"><img src="./thumbs/home_claude.jpg" alt="Claude 向日葵"><span>橘发</span></button>
+            <button type="button" class="wd-char-btn" data-model="home_codex"><img src="./thumbs/home_codex.jpg" alt="Codex 小熊帽"><span>熊帽</span></button>
+            <button type="button" class="wd-char-btn" data-model="home_codex_dragon"><img src="./thumbs/home_codex_dragon.jpg" alt="Codex 白龙"><span>白龙</span></button>
+            <button type="button" class="wd-char-btn" data-model="home_grok"><img src="./thumbs/home_grok.jpg" alt="Grok 银发猫帽"><span>银发</span></button>
+            <button type="button" class="wd-char-btn" data-model="home_grok_blonde"><img src="./thumbs/home_grok_blonde.jpg" alt="Grok 金发"><span>金发</span></button>
+            <button type="button" class="wd-char-btn" data-model="home_deepseek"><img src="./thumbs/home_deepseek.jpg" alt="DeepSeek 鲸鱼帽"><span>鲸帽</span></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div id="toast"></div>
+  <script src="./settings.js"></script>
+  <script type="module" src="./model_preview.js"></script>
+</body>
+</html>

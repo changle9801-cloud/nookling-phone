@@ -1,0 +1,273 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#FFFBF4">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="小窝 · 设置"
+            android:textColor="#3B3127"
+            android:textSize="25sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="她住在两层立方体小盒子里，直连你自己的 API，记忆只存本机。平时可以隐身，偶尔从屏幕边缘探头找你聊两句。"
+            android:textColor="#6B5D50"
+            android:textSize="13.5sp" />
+
+        <!-- 1. Permissions -->
+        <TextView
+            style="@style/Heading"
+            android:text="1. 手机权限（按需开启）" />
+
+        <LinearLayout style="@style/Row">
+            <TextView android:id="@+id/overlay_state" style="@style/RowText" />
+            <Button android:id="@+id/overlay_go" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="去开" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/Row">
+            <TextView android:id="@+id/usage_state" style="@style/RowText" />
+            <Button android:id="@+id/usage_go" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="去开" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/Row">
+            <TextView android:id="@+id/eye_service_state" style="@style/RowText" />
+            <Button android:id="@+id/eye_service_go" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="去开" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/Row">
+            <TextView android:id="@+id/notes_state" style="@style/RowText" />
+            <Button android:id="@+id/notes_go" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="允许" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/Row">
+            <TextView android:id="@+id/battery_state" style="@style/RowText" />
+            <Button android:id="@+id/battery_go" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="去设置" />
+        </LinearLayout>
+
+        <TextView
+            style="@style/Note"
+            android:text="荣耀手机保活提示：系统设置里搜「应用启动管理」→ 小窝 → 关闭自动管理，打开自启动/关联启动/后台活动，并在多任务界面下拉锁定。" />
+
+        <Button
+            android:id="@+id/app_settings"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="打开小窝系统详情页" />
+
+        <!-- 2. Edge Peek & Eye Settings -->
+        <TextView
+            style="@style/Heading"
+            android:text="2. 屏幕出场与互动方式" />
+
+        <RadioGroup
+            android:id="@+id/appearance_mode"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <RadioButton
+                android:id="@+id/mode_occasional"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="平时不在，偶尔从屏幕边缘探头（推荐）" />
+
+            <RadioButton
+                android:id="@+id/mode_hidden"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="平时不在，只在通知栏手动叫她出来" />
+
+            <RadioButton
+                android:id="@+id/mode_always"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="一直在屏幕上悬浮陪伴" />
+        </RadioGroup>
+
+        <TextView
+            style="@style/Note"
+            android:layout_marginTop="10dp"
+            android:text="偶尔探头的平均间隔：" />
+
+        <RadioGroup
+            android:id="@+id/peek_interval"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <RadioButton android:id="@+id/int_3" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="3分" />
+            <RadioButton android:id="@+id/int_15" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:text="15分" />
+            <RadioButton android:id="@+id/int_30" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:text="30分" />
+            <RadioButton android:id="@+id/int_60" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:text="60分" />
+        </RadioGroup>
+
+        <TextView
+            style="@style/Note"
+            android:layout_marginTop="8dp"
+            android:text="允许她从哪几条屏幕边探出脑袋：" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <CheckBox android:id="@+id/edge_bottom" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="下边" />
+            <CheckBox android:id="@+id/edge_left" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:text="左边" />
+            <CheckBox android:id="@+id/edge_right" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:text="右边" />
+            <CheckBox android:id="@+id/edge_top" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:text="上边" />
+        </LinearLayout>
+
+        <Switch
+            android:id="@+id/sw_eye"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="点击桌宠后，头上冒出「👁️ 眼睛」（点击截屏给她看）" />
+
+        <Switch
+            android:id="@+id/sw_app_aware"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="允许她知道当前在看什么软件、看了多久" />
+
+        <TextView
+            style="@style/Note"
+            android:layout_marginTop="10dp"
+            android:text="她的大小：" />
+
+        <RadioGroup
+            android:id="@+id/size"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <RadioButton android:id="@+id/size_s" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="小" />
+            <RadioButton android:id="@+id/size_m" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="16dp" android:text="中" />
+            <RadioButton android:id="@+id/size_l" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="16dp" android:text="大" />
+        </RadioGroup>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal">
+
+            <Button android:id="@+id/peek_now" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="马上探头试试" />
+            <Button android:id="@+id/start" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:text="启动陪伴" />
+            <Button android:id="@+id/stop" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:text="停止" />
+        </LinearLayout>
+
+        <TextView android:id="@+id/running" style="@style/Note" />
+
+        <!-- 3. Character Card -->
+        <TextView
+            style="@style/Heading"
+            android:text="3. 角色卡（你家的这位）" />
+
+        <EditText
+            android:id="@+id/et_her_name"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="她的名字（如：小窝）"
+            android:inputType="text" />
+
+        <EditText
+            android:id="@+id/et_owner_name"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="她怎么称呼你（如：小明）"
+            android:inputType="text" />
+
+        <EditText
+            android:id="@+id/et_persona"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="top"
+            android:hint="性格、说话风格、爱好"
+            android:inputType="textMultiLine"
+            android:minLines="3" />
+
+        <!-- 4. Direct BYOK API -->
+        <TextView
+            style="@style/Heading"
+            android:text="4. 直接接入 API（密钥仅存本机）" />
+
+        <TextView
+            style="@style/Note"
+            android:text="兼容 OpenAI 接口：OpenAI、DeepSeek、OpenRouter、硅基流动、Gemini 兼容端点或自建代理都可直接填。" />
+
+        <EditText
+            android:id="@+id/et_base_url"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="接口地址，例如 https://api.openai.com/v1"
+            android:inputType="textUri" />
+
+        <EditText
+            android:id="@+id/et_api_key"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="API Key（sk-...）"
+            android:inputType="textPassword" />
+
+        <EditText
+            android:id="@+id/et_model"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="聊天模型名（如 gpt-4o-mini / deepseek-chat）"
+            android:inputType="text" />
+
+        <EditText
+            android:id="@+id/et_vision_model"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="看屏视觉模型名（可选，留空则共用上面的模型）"
+            android:inputType="text" />
+
+        <EditText
+            android:id="@+id/et_daily_cap"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="每日最大调用次数上限（默认 80）"
+            android:inputType="number" />
+
+        <TextView android:id="@+id/usage_today" style="@style/Note" />
+
+        <EditText
+            android:id="@+id/et_blacklist"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:hint="额外屏蔽的隐私应用包名（逗号隔开；已内置屏蔽银行/支付/密码库）"
+            android:inputType="text" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal">
+
+            <Button android:id="@+id/btn_save_api" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="保存设置" />
+            <Button android:id="@+id/btn_test_api" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:text="测试连接" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/api_test_result"
+            style="@style/Note"
+            android:layout_marginBottom="28dp" />
+    </LinearLayout>
+</ScrollView>

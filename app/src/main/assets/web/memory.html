@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>小窝 · 记忆</title>
+  <style>
+    :root {
+      --bg: #f4ede2;
+      --card: #fffdf8;
+      --card-soft: #faf4ea;
+      --ink: #352b22;
+      --muted: #7c6c5d;
+      --line: rgba(96, 68, 42, 0.13);
+      --accent: #c67d4b;
+      --accent-dark: #aa6435;
+      --accent-soft: rgba(198, 125, 75, 0.14);
+      --felt: #df7258;
+      --felt-soft: rgba(223, 114, 88, 0.12);
+      --pub-bg: #e7f4ec;
+      --pub-fg: #267349;
+      --dim: #a0958a;
+      --danger: #bf453c;
+      --shadow: 0 4px 16px rgba(72, 48, 24, 0.06);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; min-height: 100%; background: var(--bg); color: var(--ink);
+      font: 14px/1.5 system-ui, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif;
+    }
+
+    .topbar {
+      position: sticky; top: 0; z-index: 30;
+      background: rgba(244, 237, 226, 0.93); backdrop-filter: blur(12px);
+      padding: calc(env(safe-area-inset-top) + 10px) 14px 10px;
+      border-bottom: 1px solid var(--line);
+    }
+    .topbar-inner {
+      max-width: 600px; margin: 0 auto;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .back-btn {
+      border: 1px solid var(--line); background: var(--card); color: var(--ink);
+      border-radius: 999px; padding: 7px 12px; font: 13px/1 system-ui, sans-serif; font-weight: 600;
+    }
+    .topbar-title { flex: 1; min-width: 0; text-align: center; }
+    .topbar-title h1 { margin: 0; font-size: 16.5px; font-weight: 700; }
+    .topbar-title span { display: block; font-size: 11px; color: var(--muted); }
+    .top-actions { display: flex; gap: 6px; }
+    .pill-btn {
+      border: 1px solid var(--line); background: var(--card); color: var(--ink);
+      border-radius: 999px; padding: 7px 11px; font: 12.5px/1 system-ui, sans-serif; font-weight: 600;
+    }
+    .pill-btn.pri { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .pill-btn:disabled { opacity: 0.55; }
+    button:active { transform: scale(0.97); }
+
+    main {
+      max-width: 600px; margin: 0 auto;
+      padding: 12px 14px calc(env(safe-area-inset-bottom) + 34px);
+    }
+
+    /* Search & Filter Bar */
+    .filter-card {
+      background: var(--card); border: 1px solid var(--line); border-radius: 18px;
+      padding: 12px; box-shadow: var(--shadow); margin-bottom: 14px;
+    }
+    .search-row { display: flex; gap: 8px; align-items: center; }
+    .search-input {
+      flex: 1; border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px;
+      background: var(--card-soft); color: var(--ink); font: 13.5px system-ui, sans-serif; outline: none;
+    }
+    .search-input:focus { border-color: var(--accent); background: #fff; }
+    .export-btn {
+      border: 1px solid var(--line); background: var(--card-soft); color: var(--muted);
+      border-radius: 12px; padding: 9px 11px; font: 12.5px/1 system-ui, sans-serif; font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .chip-row {
+      display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px;
+    }
+    .chip {
+      border: 1px solid var(--line); background: var(--card-soft); color: var(--muted);
+      border-radius: 999px; padding: 5px 10px; font: 12px/1.1 system-ui, sans-serif; font-weight: 600;
+      display: inline-flex; align-items: center; gap: 5px;
+    }
+    .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .chip.on .dot { background: #fff !important; }
+    .dot { width: 7px; height: 7px; border-radius: 999px; display: inline-block; }
+    .dot.felt { background: var(--felt); }
+    .dot.dim { background: var(--dim); }
+    .dot.pub { background: var(--pub-fg); }
+
+    /* Memory Cards (inspired by desktop Nookling memory.js) */
+    .mem-list { display: flex; flex-direction: column; gap: 10px; }
+    .empty {
+      text-align: center; padding: 34px 18px; background: var(--card);
+      border: 1px dashed var(--line); border-radius: 18px; color: var(--muted); font-size: 13.5px;
+      line-height: 1.7;
+    }
+    .mem-card {
+      background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+      padding: 13px 14px; box-shadow: var(--shadow); cursor: pointer;
+      transition: transform 0.12s ease;
+    }
+    .mem-card:active { transform: scale(0.99); }
+    .mem-card.has-felt { border-left: 4px solid var(--felt); }
+    .mem-card.is-faded {
+      border-style: dashed; border-color: rgba(124, 108, 93, 0.32);
+      background: rgba(255, 253, 248, 0.72); opacity: 0.76;
+    }
+    .mem-card.is-inactive { opacity: 0.56; }
+
+    .mem-text {
+      margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--ink); word-break: break-word;
+    }
+    .mem-felt {
+      margin: 6px 0 0; display: inline-block; padding: 2px 9px; border-radius: 999px;
+      background: var(--felt-soft); color: #b94e34; font-size: 12px; font-weight: 500;
+    }
+    .mem-foot {
+      margin-top: 9px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+      font-size: 11.5px; color: var(--muted);
+    }
+    .tag {
+      display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px; border-radius: 999px;
+      background: var(--card-soft); border: 1px solid var(--line); font-size: 11px; font-weight: 600;
+    }
+    .tag.pin { background: var(--accent-soft); color: var(--accent-dark); border-color: rgba(198, 125, 75, 0.32); }
+    .tag.pub { background: var(--pub-bg); color: var(--pub-fg); border-color: transparent; }
+    .tag.dim { background: #efebe6; color: #7f766e; border-color: transparent; }
+    .mem-src { margin-left: auto; font-size: 11px; color: var(--muted); }
+
+    /* Bottom Sheet for Details & Adding */
+    .backdrop {
+      position: fixed; inset: 0; z-index: 60; background: rgba(36, 24, 14, 0.42);
+      display: none; align-items: flex-end; justify-content: center; backdrop-filter: blur(3px);
+    }
+    .backdrop.open { display: flex; }
+    .sheet {
+      width: 100%; max-width: 580px; max-height: 86vh; overflow-y: auto;
+      background: var(--card); border-radius: 24px 24px 0 0;
+      padding: 14px 18px calc(env(safe-area-inset-bottom) + 20px);
+      box-shadow: 0 -10px 36px rgba(30, 18, 8, 0.22);
+      animation: slideUp 0.2s ease;
+    }
+    @keyframes slideUp { from { transform: translateY(32px); opacity: 0.7; } to { transform: translateY(0); opacity: 1; } }
+    .sheet-bar { width: 40px; height: 4px; border-radius: 99px; background: rgba(96, 68, 42, 0.2); margin: 0 auto 12px; }
+    .sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+    .sheet-head h2 { margin: 0; font-size: 16px; }
+    .detail-body {
+      font-size: 15px; line-height: 1.6; padding: 12px; border-radius: 14px;
+      background: var(--card-soft); border: 1px solid var(--line); margin: 8px 0 12px;
+      white-space: pre-wrap; word-break: break-word; user-select: text; -webkit-user-select: text;
+    }
+    .facts {
+      margin: 0 0 14px; padding-left: 18px; color: var(--muted); font-size: 12.5px; line-height: 1.75;
+    }
+    .act-grid { display: flex; flex-wrap: wrap; gap: 7px; }
+    .btn-sm {
+      border: 1px solid var(--line); background: var(--card-soft); color: var(--ink);
+      border-radius: 11px; padding: 8px 12px; font: 12.5px/1 system-ui, sans-serif; font-weight: 600;
+    }
+    .btn-sm.pri { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn-sm.danger { color: var(--danger); border-color: rgba(191, 69, 60, 0.24); background: #fff7f6; }
+
+    .field { margin-bottom: 11px; }
+    .field label { display: block; font-size: 12.5px; font-weight: 600; color: var(--muted); margin-bottom: 5px; }
+    .input, .textarea {
+      width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
+      background: #fff; color: var(--ink); font: 14px/1.45 system-ui, sans-serif; outline: none;
+    }
+    .textarea { min-height: 86px; resize: vertical; }
+    .seg {
+      display: grid; gap: 6px; padding: 4px; background: var(--card-soft);
+      border: 1px solid var(--line); border-radius: 12px;
+    }
+    .seg.c3 { grid-template-columns: repeat(3, 1fr); }
+    .seg.c2 { grid-template-columns: repeat(2, 1fr); }
+    .seg button {
+      border: 0; background: transparent; color: var(--muted);
+      padding: 8px 4px; border-radius: 9px; font: 12.5px/1 system-ui, sans-serif; font-weight: 600;
+    }
+    .seg button.on { background: var(--accent); color: #fff; }
+    .btn-row { display: flex; gap: 8px; margin-top: 12px; }
+    .btn {
+      flex: 1; border: 1px solid var(--line); background: var(--card-soft); color: var(--ink);
+      border-radius: 12px; padding: 11px; font: 14px/1 system-ui, sans-serif; font-weight: 600;
+    }
+    .btn.pri { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+    #toast {
+      position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 24px); z-index: 90;
+      transform: translateX(-50%) translateY(14px); padding: 9px 16px; border-radius: 999px;
+      background: rgba(45, 34, 24, 0.92); color: #fffaf2; font-size: 13px;
+      opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s; white-space: nowrap;
+    }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <button type="button" class="back-btn" id="btn-back">← 小家</button>
+      <div class="topbar-title">
+        <h1 id="title">她的记忆</h1>
+        <span id="subtitle">有效 0 条</span>
+      </div>
+      <div class="top-actions">
+        <button type="button" class="pill-btn" id="btn-tidy">✨ 整理</button>
+        <button type="button" class="pill-btn pri" id="btn-add">＋ 写一条</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="filter-card">
+      <div class="search-row">
+        <input type="search" class="search-input" id="search" placeholder="搜索她记住的事、当时的感觉或出处…">
+        <button type="button" class="export-btn" id="btn-export">导出</button>
+      </div>
+      <div class="chip-row" id="layer-chips">
+        <button type="button" class="chip on" data-layer="">全部层级</button>
+        <button type="button" class="chip" data-layer="knowledge">💡 认知</button>
+        <button type="button" class="chip" data-layer="experience">📖 经历</button>
+        <button type="button" class="chip" data-layer="thread">🧵 没聊完</button>
+      </div>
+      <div class="chip-row" id="mark-chips">
+        <button type="button" class="chip on" id="chip-status">仅看有效</button>
+        <button type="button" class="chip" id="chip-felt"><span class="dot felt"></span>有感觉 <span id="cnt-felt">0</span></button>
+        <button type="button" class="chip" id="chip-faded"><span class="dot dim"></span>已淡化 <span id="cnt-faded">0</span></button>
+        <button type="button" class="chip" id="chip-pub"><span class="dot pub"></span>串门公开 <span id="cnt-pub">0</span></button>
+      </div>
+    </section>
+
+    <section class="mem-list" id="mem-list"></section>
+  </main>
+
+  <!-- Memory Detail / Edit Sheet -->
+  <div class="backdrop" id="detail-backdrop">
+    <div class="sheet" role="dialog" aria-modal="true">
+      <div class="sheet-bar"></div>
+      <div class="sheet-head">
+        <h2 id="detail-title">记忆详情</h2>
+        <button type="button" class="btn-sm" id="detail-close">关闭</button>
+      </div>
+      <div id="detail-tags" class="chip-row" style="margin-top:0;margin-bottom:8px;"></div>
+      <div id="detail-view">
+        <div class="detail-body" id="detail-text"></div>
+        <ul class="facts" id="detail-facts"></ul>
+        <div class="act-grid" id="detail-actions"></div>
+      </div>
+      <div id="detail-edit" style="display:none;">
+        <div class="field">
+          <label>记忆内容</label>
+          <textarea class="textarea" id="edit-text"></textarea>
+        </div>
+        <div class="field">
+          <label>当时的感觉（2-10字，可留空）</label>
+          <input type="text" class="input" id="edit-felt" placeholder="例如：挺好笑的 / 暖暖的">
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn" id="edit-cancel">取消</button>
+          <button type="button" class="btn pri" id="edit-save">保存修改</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Memory Sheet -->
+  <div class="backdrop" id="add-backdrop">
+    <div class="sheet" role="dialog" aria-modal="true">
+      <div class="sheet-bar"></div>
+      <div class="sheet-head">
+        <h2>帮她记一条</h2>
+        <button type="button" class="btn-sm" id="add-close">取消</button>
+      </div>
+      <div class="field">
+        <label>要记住什么</label>
+        <textarea class="textarea" id="add-text" placeholder="写下希望她记住的事、你的习惯或约定…"></textarea>
+      </div>
+      <div class="field">
+        <label>这条记忆属于</label>
+        <div class="seg c3" id="add-layer">
+          <button type="button" data-val="knowledge" class="on">💡 认知</button>
+          <button type="button" data-val="experience">📖 经历</button>
+          <button type="button" data-val="thread">🧵 没聊完</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>串门可见范围</label>
+        <div class="seg c2" id="add-scope">
+          <button type="button" data-val="private" class="on">🔒 仅本机私密</button>
+          <button type="button" data-val="public">🌿 串门时可聊</button>
+        </div>
+      </div>
+      <div class="field" style="display:flex;align-items:center;gap:8px;margin-top:8px;">
+        <input type="checkbox" id="add-pinned" style="width:18px;height:18px;accent-color:var(--accent);">
+        <label for="add-pinned" style="margin:0;color:var(--ink);font-size:13.5px;">📌 设为常驻记忆（每次聊天都一定会带上）</label>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn pri" id="add-submit">记下来</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+  <script src="./memory.js"></script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+.gradle/
+.kotlin/
+build/
+captures/
+local.properties
+.idea/
+*.iml
+.DS_Store
+*.apk
+*.aab
+
+# Working art, source models and raw recordings (large, not part of the app)
+art_tmp/
+# Local assistant settings
+.claude/
