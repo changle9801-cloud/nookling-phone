@@ -68,6 +68,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("idle_wander_enabled", true)
         set(v) = sp.edit().putBoolean("idle_wander_enabled", v).apply()
 
+    /** She makes way when the soft keyboard opens, and comes back when it closes. */
+    var typingDodgeEnabled: Boolean
+        get() = sp.getBoolean("typing_dodge", true)
+        set(v) = sp.edit().putBoolean("typing_dodge", v).apply()
+
     /** Opt-in: allow occasional visual-grounding look when screen stays idle so she can sit on chat boxes / point at posts. */
     var autoScreenInteractEnabled: Boolean
         get() = sp.getBoolean("auto_screen_interact", false)

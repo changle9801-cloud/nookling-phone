@@ -125,6 +125,7 @@ class SettingsActivity : Activity() {
             put("edgeKnockEnabled", prefs.edgeKnockEnabled)
             put("shakeSummonEnabled", prefs.shakeSummonEnabled)
             put("idleWanderEnabled", prefs.idleWanderEnabled)
+            put("typingDodgeEnabled", prefs.typingDodgeEnabled)
             put("gameInviteEnabled", prefs.gameInviteEnabled)
             put("screenMotionReactEnabled", prefs.screenMotionReactEnabled)
             put("dynamicIslandEnabled", prefs.dynamicIslandEnabled)
@@ -382,6 +383,13 @@ class SettingsActivity : Activity() {
         @JavascriptInterface
         fun setIdleWander(enabled: Boolean) = runOnUiThread {
             prefs.idleWanderEnabled = enabled
+            notifyService()
+            pushState()
+        }
+
+        @JavascriptInterface
+        fun setTypingDodge(enabled: Boolean) = runOnUiThread {
+            prefs.typingDodgeEnabled = enabled
             notifyService()
             pushState()
         }

@@ -89,6 +89,8 @@ class PetService : Service(), DragFrame.Listener {
         const val ACTION_REFRESH_SETTINGS = "org.nookling.phone.REFRESH_SETTINGS"
         const val EXTRA_FOCUS_MINUTES = "focus_minutes"
 
+        private const val TYPING_LEDGE_ID = "typing"
+        private const val TYPING_GUARD_MS = 700L
         private const val FOOT_Y_FRAC = 0.875f
         private const val SLIDE_Y_FRAC = 0.68f
         private const val ISLAND_GRIP_Y_FRAC = 0.13f
@@ -331,6 +333,22 @@ class PetService : Service(), DragFrame.Listener {
     // Her body on the screen: let go of in mid-air she falls to the bottom, lands, may slide a little; now and then
     // she strolls along the bottom. One frame callback moves the window for all of it.
     private val choreographer: Choreographer = Choreographer.getInstance()
+
+    // Out of the way while the owner types: she leaps onto a ledge of her own near the top, and back afterwards.
+    private var keyboard: KeyboardWatch? = null
+    private var keyboardPx = 0
+    private var typingLedge: ScreenLedge? = null
+    private var typingHome: Pair<Int, Int>? = null // where she was before she made way
+    private var typingSat = false
+    private var typingTucked = false // no room above the keyboard: she left the screen instead
+    private var lastTypingSayAt = 0L
+    private val typing: Boolean get() = keyboardPx > 0 && prefs.typingDodgeEnabled
+    private val typingGuard = Runnable { keepClearOfTyping() }
+    private val typingOver = Runnable {
+        keyboardPx = 0
+        onTypingOver()
+    }
+
     private var dragging = false
     private var dragShakeReported = false
     private val dragTrail = ArrayDeque<Triple<Long, Int, Int>>() // recent (time, x, y) of the window while dragged
@@ -358,6 +376,7 @@ class PetService : Service(), DragFrame.Listener {
     private var rampIgnoreLedgeId = ""
     private var passThroughUntilY = -1f
     private var lastSlideSayAt = 0L
+    private var lastLeapAt = 0L
     private var lastFrameNs = 0L
     private var lastAirJsAt = 0L
     private var frameQueued = false
@@ -432,6 +451,7 @@ class PetService : Service(), DragFrame.Listener {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         screenOn = getSystemService(PowerManager::class.java).isInteractive
         lastOrientation = resources.configuration.orientation
+        keyboard = KeyboardWatch(this, wm) { onKeyboardHeight(it) }
         edgeHideZone = EdgeHideZoneOverlay(this, wm)
         islandSnap = IslandSnapOverlay(this, wm)
         iconCover = IconCoverOverlay(this, wm)
@@ -775,6 +795,9 @@ class PetService : Service(), DragFrame.Listener {
         if (hangingOnIsland) {
             clearIslandHangState(notifyJs = true)
         }
+        keyboard?.onScreenChanged()
+        typingLedge = null // a different screen: the old heights mean nothing now
+        typingHome = null
         val p = params ?: return
         stopBody()
         refreshActiveLedges()
@@ -831,6 +854,7 @@ class PetService : Service(), DragFrame.Listener {
         snackToss?.dismiss(notifyClosed = false)
         quickReply?.dismiss()
         chatOverlay?.dismiss()
+        keyboard?.stop()
         closeWindow()
         SummonTileService.requestRefresh(this)
         super.onDestroy()
@@ -894,6 +918,7 @@ class PetService : Service(), DragFrame.Listener {
         }
         ensureGrounded()
 
+        if (typing) return // nothing of her own accord while the owner types
         if (prefs.appearanceMode == Prefs.MODE_HIDDEN) return
         if (hideSeekActive || miniGames?.isOpen == true || snackToss?.isOpen == true || chatOverlay?.isOpen == true || quickReply?.isOpen == true || ledgeEditor?.isOpen == true) return
         if (System.currentTimeMillis() < prefs.dndUntilMs) return
@@ -1038,6 +1063,7 @@ class PetService : Service(), DragFrame.Listener {
         }
         syncMotionSensor()
         updateNote()
+        if (prefs.typingDodgeEnabled) keepClearOfTyping() else onTypingOver()
     }
 
     // ---- Peek / Climb / Float / Depth-Run / Hide / Summon transitions ----
@@ -1581,7 +1607,7 @@ class PetService : Service(), DragFrame.Listener {
 
     private fun refreshActiveLedges(knownPkg: String? = null) {
         val pkg = knownPkg ?: AppTracker.currentApp(this, prefs)?.packageName ?: lastSeenAppPkg
-        activeLedges = LedgeStore.activeForApp(prefs, pkg)
+        activeLedges = LedgeStore.activeForApp(prefs, pkg) + listOfNotNull(typingLedge)
     }
 
     private fun findFlatLedgeNearFeet(feetX: Float, feetY: Float, a: Rect, tolPx: Float): ScreenLedge? =
@@ -2618,6 +2644,7 @@ class PetService : Service(), DragFrame.Listener {
         if (dragging || falling || slidingRamp != null) return
         if (hideSeekActive || miniGames?.isOpen == true || snackToss?.isOpen == true || chatOverlay?.isOpen == true || quickReply?.isOpen == true || ledgeEditor?.isOpen == true) return
         if (!forceSpeak) {
+            if (typing) return
             if (prefs.appearanceMode == Prefs.MODE_HIDDEN) return
             if (System.currentTimeMillis() < prefs.dndUntilMs) return
             if (!prefs.shown) return
@@ -3987,6 +4014,7 @@ class PetService : Service(), DragFrame.Listener {
         val accCsv = MemoryStore.get(this).activeAccessoriesCsv()
         view.loadUrl(Pages.petUrl(prefs.characterModel, prefs.renderStyle, accCsv))
         applyWindowVisibility()
+        keyboard?.start()
     }
 
     private fun closeWindow() {
@@ -4335,7 +4363,7 @@ class PetService : Service(), DragFrame.Listener {
                         main.post {
                             val p = params ?: return@post
                             if (petStage != "float" || dragging || falling || slidingRamp != null ||
-                                hangingOnIsland || !screenOn || appInFront || sensitiveHidden
+                                hangingOnIsland || !screenOn || appInFront || sensitiveHidden || typing
                             ) return@post
                             val a = area()
                             val atWall = (pushDir > 0 && p.x >= a.right - p.width - dp(4)) ||
@@ -4624,8 +4652,9 @@ class PetService : Service(), DragFrame.Listener {
         if (petStage == "peek" || petStage == "climbed") petStage = "float"
         val a = area()
         refreshActiveLedges()
-        if (prefs.dragLedgeGuidesEnabled && activeLedges.isNotEmpty()) {
-            ledgeGuide?.show(activeLedges, a)
+        val drawnLedges = activeLedges.filter { it.id != TYPING_LEDGE_ID }
+        if (prefs.dragLedgeGuidesEnabled && drawnLedges.isNotEmpty()) {
+            ledgeGuide?.show(drawnLedges, a)
         }
         if (prefs.dynamicIslandEnabled) {
             currentIslandSpec()?.let { islandSnap?.show(it) }
@@ -4752,7 +4781,7 @@ class PetService : Service(), DragFrame.Listener {
             updateLayout()
             popups?.reposition(petRect(), a)
             web?.evaluateJavascript("window.nookling&&window.nookling.onDragEnd($shaken,false)", null)
-            prefs.spot = p.x to p.y
+            rememberSpot(p)
             val detail = "主人把你轻轻放到了屏幕中间的一条隐形落脚线上"
             MemoryStore.get(this).logEvent("drag_ledge", detail)
             recordPhysical(detail)
@@ -4788,7 +4817,7 @@ class PetService : Service(), DragFrame.Listener {
             HideDropTarget.NONE -> Unit
         }
 
-        if (petStage == "float" && !willFall) prefs.spot = p.x to p.y
+        if (petStage == "float" && !willFall) rememberSpot(p)
         val detail = when {
             shaken -> "主人刚才把你拎起来晃得有点晕，然后松手了"
             willFall && !onFloor -> "主人刚才把你拎到半空就松了手，你掉到了屏幕底边"
@@ -4875,7 +4904,7 @@ class PetService : Service(), DragFrame.Listener {
 
     /** From the page, now and then while she stands about: stroll along her current ledge/floor, or hop to another ledge/slide! */
     fun onStrollWish() {
-        if (!prefs.idleWanderEnabled) return
+        if (!prefs.idleWanderEnabled || typing) return
         if (petStage != "float" || dragging || falling || sliding || skating || tiltSlideDir != 0 ||
             walking || roaming || perchedOnLedge || slidingRamp != null || hangingOnIsland
         ) return
@@ -4960,8 +4989,6 @@ class PetService : Service(), DragFrame.Listener {
             else -> activeLedges.random()
         }
 
-        val startFeetX = p.x + p.width * 0.5f
-        val startFeetY = p.y + p.height * FOOT_Y_FRAC
         val (targetFeetX, targetFeetY) = if (targetLedge == null) {
             val tx = (a.left + p.width * 0.6f + Random.nextFloat() * (a.width() - p.width * 1.2f).coerceAtLeast(10f))
             tx to (floorY(p) + p.height * FOOT_Y_FRAC)
@@ -4978,32 +5005,160 @@ class PetService : Service(), DragFrame.Listener {
             tx to targetLedge.surfaceYAt(tx, a)
         }
 
+        leapTo(targetFeetX, targetFeetY)
+        if (force && targetLedge?.isSlide == true) {
+            showBubbleText("我去滑滑梯啦~", 2000L)
+        }
+        return true
+    }
+
+    /** Crouch, then a ballistic arc that brings her feet down on (targetFeetX, targetFeetY), passing ledges above it. */
+    private fun leapTo(targetFeetX: Float, targetFeetY: Float) {
+        val p = params ?: return
+        val a = area()
+        val startFeetX = p.x + p.width * 0.5f
+        val startFeetY = p.y + p.height * FOOT_Y_FRAC
         val g = a.height().toFloat() * 2.6f
-        val minApex = a.top + p.height * FOOT_Y_FRAC + dp(8)
-        val desiredApex = minOf(startFeetY, targetFeetY) - dp(Random.nextInt(54, 108))
-        val apexY = desiredApex.coerceIn(minApex, minOf(startFeetY, targetFeetY) - dp(18))
+        val lowestApex = minOf(startFeetY, targetFeetY) - dp(18)
+        // Near the top of the screen there may be no room for a full hop: then just the little one.
+        val minApex = minOf(a.top + p.height * FOOT_Y_FRAC + dp(8), lowestApex)
+        val apexY = (minOf(startFeetY, targetFeetY) - dp(Random.nextInt(54, 108))).coerceIn(minApex, lowestApex)
         val rise = (startFeetY - apexY).coerceAtLeast(dp(18).toFloat())
         val drop = (targetFeetY - apexY).coerceAtLeast(dp(18).toFloat())
-        val tUp = sqrt(2f * rise / g)
-        val tDown = sqrt(2f * drop / g)
-        val totalT = (tUp + tDown).coerceIn(0.32f, 1.25f)
+        val totalT = (sqrt(2f * rise / g) + sqrt(2f * drop / g)).coerceIn(0.32f, 1.25f)
         val vy0 = -sqrt(2f * g * rise)
-        val vx0 = (targetFeetX - startFeetX) / totalT
+        val vx0 = (targetFeetX - startFeetX) * 0.6f / (1f - exp(-0.6f * totalT)) // stepBody's air drag, made up for
         val dir = if (vx0 >= 0f) 1 else -1
 
         stopBody()
         popups?.hideActions()
+        lastLeapAt = SystemClock.uptimeMillis()
         web?.evaluateJavascript("window.nookling&&window.nookling.jumpStart&&window.nookling.jumpStart($dir)", null)
-        if (force && targetLedge?.isSlide == true) {
-            showBubbleText("我去滑滑梯啦~", 2000L)
-        }
         main.postDelayed({
             if (petStage != "float" || dragging || appInFront || !screenOn) return@postDelayed
-            passThroughUntilY = -1f
+            passThroughUntilY = targetFeetY - dp(6)
             web?.evaluateJavascript("window.nookling&&window.nookling.onDragEnd&&window.nookling.onDragEnd(false,true)", null)
             startFall(vx0, vy0)
         }, 160L)
-        return true
+    }
+
+    // ---- making way while the owner types ----
+
+    /** From KeyboardWatch: how much of the bottom of the screen the keyboard covers now (0: closed). */
+    private fun onKeyboardHeight(px: Int) {
+        if (px >= dp(120)) { // less is only a toolbar (hardware keyboard, voice input)
+            main.removeCallbacks(typingOver)
+            keyboardPx = px
+            keepClearOfTyping()
+        } else if (keyboardPx > 0) {
+            main.removeCallbacks(typingOver)
+            main.postDelayed(typingOver, 320L) // going from one field to the next closes it for a moment
+        }
+    }
+
+    /**
+     * While the keyboard is up, whenever she has come to rest over it or over the line of text right above it, she
+     * leaps to a ledge near the top and sits down there. Looks again every now and then, so it does not matter how she
+     * got there: standing around, dropped, called out, woken by a message.
+     */
+    private fun keepClearOfTyping() {
+        main.removeCallbacks(typingGuard)
+        if (!typing) return
+        main.postDelayed(typingGuard, TYPING_GUARD_MS)
+        if (appInFront || !screenOn || sensitiveHidden || sensitiveHidingInProgress) return
+        if (hideSeekActive || miniGames?.isOpen == true || snackToss?.isOpen == true ||
+            chatOverlay?.isOpen == true || ledgeEditor?.isOpen == true
+        ) return
+        val p = params ?: return
+        val a = area()
+        val clearY = fullDisplayBounds().bottom - keyboardPx - dp(72) // the text box sits right on the keyboard
+
+        if (petStage == "peek") {
+            if (p.y + p.height > clearY) startRetreat()
+            return
+        }
+        if (petStage != "float" || pendingRunInDone != null) return
+        if (dragging || falling || slidingRamp != null || hangingOnIsland || upsideDownActive) return
+        if (SystemClock.uptimeMillis() - lastLeapAt < 400L) return
+
+        val feetY = p.y + p.height * FOOT_Y_FRAC
+        val onTypingLedge = standingLedge?.id == TYPING_LEDGE_ID
+        if (feetY <= clearY) {
+            if (onTypingLedge && !typingSat && !sliding && !skating) {
+                typingSat = true
+                // Bubbles stay up for seconds, and up here this one would cover the app's back button.
+                if (SystemClock.uptimeMillis() - lastTypingSayAt < 3000L) popups?.hideSpeech()
+                web?.evaluateJavascript("window.nookling&&window.nookling.sitOnSpot&&window.nookling.sitOnSpot()", null)
+            }
+            return
+        }
+
+        // Below the app's title bar if there is room, right under the status bar if not.
+        val feetIfHigh = a.top + dp(52) + p.height * FOOT_Y_FRAC
+        val feetIfTop = a.top + dp(4) + p.height * FOOT_Y_FRAC
+        val ledgeY = when {
+            feetIfHigh <= clearY -> feetIfHigh
+            feetIfTop <= clearY -> feetIfTop
+            else -> { // landscape, or a tall keyboard: no room for her at all
+                if (quickReply?.isOpen == true) return // leaving would close what the owner is writing to her
+                typingTucked = true
+                currentEdge = if (petRect().centerX() < a.centerX()) Prefs.EDGE_LEFT else Prefs.EDGE_RIGHT
+                startRetreat()
+                return
+            }
+        }
+        if (!onTypingLedge) typingHome = p.x to p.y
+        val left = petRect().centerX() < a.centerX()
+        val x0 = if (left) a.left.toFloat() else a.right - p.width * 0.8f
+        fun fx(x: Float) = (x - a.left) / a.width()
+        val y = (ledgeY - a.top) / a.height()
+        typingLedge = ScreenLedge(TYPING_LEDGE_ID, fx(x0), y, fx(x0 + p.width * 0.8f), y)
+        typingSat = false
+        refreshActiveLedges(lastSeenAppPkg)
+        leapTo(if (left) a.left + p.width * 0.5f else a.right - p.width * 0.5f, ledgeY)
+        val now = SystemClock.uptimeMillis()
+        if (quickReply?.isOpen != true && (lastTypingSayAt == 0L || now - lastTypingSayAt > 10 * 60_000L)) {
+            lastTypingSayAt = now
+            showBubbleText(listOf("你打字，我让让~", "让一让，别挡着你打字", "我去上面坐会儿~").random(), 1800L)
+        }
+    }
+
+    /** The keyboard has gone: back to where she was. */
+    private fun onTypingOver() {
+        main.removeCallbacks(typingOver)
+        main.removeCallbacks(typingGuard)
+        val home = typingHome
+        val onTypingLedge = standingLedge?.id == TYPING_LEDGE_ID
+        typingHome = null
+        if (typingLedge != null) {
+            typingLedge = null
+            refreshActiveLedges(lastSeenAppPkg)
+        }
+        if (typingTucked) {
+            typingTucked = false
+            if (sensitiveHidden || sensitiveHidingInProgress) {
+                restoreAfterSensitive = true
+            } else if (prefs.shown && prefs.appearanceMode != Prefs.MODE_HIDDEN &&
+                (petStage == "hidden" || petStage == "retreat")
+            ) {
+                // Out of sight (her own app is open, screen off) she is simply there again when it ends.
+                if (!appInFront && screenOn && shouldUseDepthRunIn()) enterWithDepthRun() else enterFloatMode()
+            }
+            return
+        }
+        if (!onTypingLedge) return
+        standingLedge = null
+        val p = params ?: return
+        if (petStage != "float" || dragging || falling || appInFront || !screenOn || sensitiveHidden || sensitiveHidingInProgress) return
+        leapTo(
+            (home?.first ?: p.x) + p.width * 0.5f,
+            (home?.second ?: floorY(p)) + p.height * FOOT_Y_FRAC,
+        )
+    }
+
+    /** Where to find her next time. Where she waits while the owner types is not it. */
+    private fun rememberSpot(p: WindowManager.LayoutParams) {
+        if (typingLedge == null) prefs.spot = p.x to p.y
     }
 
     /** Smoothly walks her across 2D screen coordinates to sit on a chat box or point at a message/post! */
@@ -5070,7 +5225,7 @@ class PetService : Service(), DragFrame.Listener {
             main.removeCallbacks(autoLeavePerch)
             main.postDelayed(autoLeavePerch, 28_000L)
         } else {
-            prefs.spot = p.x to p.y
+            rememberSpot(p)
         }
     }
 
@@ -5102,7 +5257,7 @@ class PetService : Service(), DragFrame.Listener {
     private fun stopWalk(tellPage: Boolean) {
         if (!walking) return
         walking = false
-        params?.let { prefs.spot = it.x to it.y }
+        params?.let { rememberSpot(it) }
         if (tellPage) web?.evaluateJavascript("window.nookling&&window.nookling.walkEnd&&window.nookling.walkEnd()", null)
     }
 
@@ -5253,7 +5408,7 @@ class PetService : Service(), DragFrame.Listener {
                     standingLedge = hitLedge
                     if (bounces == 0) {
                         val impact = (bodyVy / (h * 2.0f)).coerceIn(0f, 1f)
-                        Haptics.land(this, impact)
+                        if (!typing) Haptics.land(this, impact)
                         web?.evaluateJavascript("window.nookling&&window.nookling.land&&window.nookling.land($impact)", null)
                         if (impact > 0.6f) HerMood.set("surprised", 1, "刚从半空落到了隐形落脚线上")
                     }
@@ -5427,7 +5582,7 @@ class PetService : Service(), DragFrame.Listener {
         if (falling || sliding || skating || tiltSlideDir != 0 || walking || roaming || slidingRamp != null) queueFrame()
         else {
             lastFrameNs = 0L
-            if (petStage == "float" && !perchedOnLedge) prefs.spot = p.x to p.y
+            if (petStage == "float" && !perchedOnLedge) rememberSpot(p)
         }
     }
 

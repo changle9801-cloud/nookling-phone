@@ -534,6 +534,7 @@ function renderPetAndCardAndPerms() {
   $("sw-edge-knock").checked = state.edgeKnockEnabled !== false;
   $("sw-shake-summon").checked = Boolean(state.shakeSummonEnabled);
   $("sw-idle-wander").checked = state.idleWanderEnabled !== false;
+  $("sw-typing-dodge").checked = state.typingDodgeEnabled !== false;
   $("sw-game-invite").checked = state.gameInviteEnabled !== false;
   if ($("sw-screen-motion")) $("sw-screen-motion").checked = state.screenMotionReactEnabled !== false;
   if ($("sw-dynamic-island")) $("sw-dynamic-island").checked = state.dynamicIslandEnabled !== false;
@@ -809,6 +810,10 @@ $("sw-shake-summon").onchange = (e) => {
 $("sw-idle-wander").onchange = (e) => {
   app?.setIdleWander?.(e.target.checked);
   toast(e.target.checked ? "亮屏静置时她会自己溜达" : "已关闭静置自动溜达");
+};
+$("sw-typing-dodge").onchange = (e) => {
+  app?.setTypingDodge?.(e.target.checked);
+  toast(e.target.checked ? "你打字时她会跑到上面让开" : "打字时她会留在原地");
 };
 $("sw-game-invite").onchange = (e) => {
   app?.setGameInvite?.(e.target.checked);
