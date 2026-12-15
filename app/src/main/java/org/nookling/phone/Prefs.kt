@@ -83,6 +83,21 @@ class Prefs(context: Context) {
         get() = sp.getString("screen_ledges_json", "[]") ?: "[]"
         set(v) = sp.edit().putString("screen_ledges_json", v).apply()
 
+    /** JSON array of pinned Favorite Seats (per-app & global) linked to flat ledges or safe screen coords. */
+    var favoriteSeatsJson: String
+        get() = sp.getString("favorite_seats_json", "[]") ?: "[]"
+        set(v) = sp.edit().putString("favorite_seats_json", v).apply()
+
+    /** Silent Companion Mode ("安静陪伴"): visible on screen, pausing proactive chatter, active watch & game invites. */
+    var quietCompanionActive: Boolean
+        get() = sp.getBoolean("quiet_companion_active", false)
+        set(v) = sp.edit().putBoolean("quiet_companion_active", v).apply()
+
+    /** Selected quiet companion scene id: reading | daydream | music_swing | watch_video | work_desk | night_nap. */
+    var quietCompanionScene: String
+        get() = sp.getString("quiet_companion_scene", "reading") ?: "reading"
+        set(v) = sp.edit().putString("quiet_companion_scene", v).apply()
+
     /** Show faint dashed outline of invisible ledges/slides ONLY while the user is dragging her. */
     var dragLedgeGuidesEnabled: Boolean
         get() = sp.getBoolean("drag_ledge_guides", true)

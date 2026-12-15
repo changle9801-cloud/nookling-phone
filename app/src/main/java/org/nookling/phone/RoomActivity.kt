@@ -124,6 +124,12 @@ class RoomActivity : Activity() {
         val highlightsArr = JSONArray()
         for (h in store.todayHighlightsList()) highlightsArr.put(h)
 
+        val activeLiving = LivingPlanEngine.activeRoomTask(store)
+        val activePlan = store.activeHerPlanNote()
+        val activePlanSpec = activePlan?.let { n -> NotebookEngine.HER_PLANS.firstOrNull { it.id == n.planId } }
+        val keepsakesArr = KeepsakeStore.exportJson(store, prefs.herName)
+        val livingJson = LivingPlanEngine.exportStateJson(store)
+
         val ctxJson = JSONObject().apply {
             put("mood", HerMood.current())
             put("moodZh", HerMood.currentLabelZh())
@@ -146,6 +152,27 @@ class RoomActivity : Activity() {
             put("diaries", store.diaryEntriesJson())
             put("todayHighlights", highlightsArr)
             put("checkinBonus", checkinBonus)
+            put("notebook", NotebookEngine.exportNotebookStateJson(store, prefs.herName))
+            put("living", livingJson)
+            put("keepsakes", keepsakesArr)
+            put("fishDex", FishStore.exportDexJson(store))
+            put("activeCompanionStyle", RapportStore.activeCompanionStyle(store))
+            put(
+                "activePlan",
+                when {
+                    activeLiving != null -> JSONObject()
+                        .put("id", activeLiving.optString("planId"))
+                        .put("title", activeLiving.optString("title"))
+                        .put("doingText", "在屋里忙着「${activeLiving.optString("title")}」· ${activeLiving.optString("stageTitle")}")
+                        .put("stage", activeLiving.optInt("stage", 0))
+                    activePlan != null && activePlanSpec != null -> JSONObject()
+                        .put("id", activePlanSpec.id)
+                        .put("title", activePlanSpec.title)
+                        .put("doingText", activePlanSpec.roomDoingText)
+                        .put("noteId", activePlan.id)
+                    else -> JSONObject.NULL
+                },
+            )
         }.toString()
         val ctxQuote = JSONObject.quote(ctxJson)
         web?.evaluateJavascript("window.nookling&&window.nookling.setRoomContext&&window.nookling.setRoomContext($ctxQuote)", null)
@@ -161,6 +188,203 @@ class RoomActivity : Activity() {
 
         @JavascriptInterface
         fun memory() = runOnUiThread { startActivity(Intent(this@RoomActivity, MemoryActivity::class.java)) }
+
+        @JavascriptInterface
+        fun getNotebook(): String =
+            NotebookEngine.exportNotebookStateJson(MemoryStore.get(this@RoomActivity), prefs.herName).toString()
+
+        @JavascriptInterface
+        fun addNote(jsonStr: String) = runOnUiThread {
+            runCatching {
+                val j = JSONObject(jsonStr)
+                val store = MemoryStore.get(this@RoomActivity)
+                val whenTxt = j.optString("whenLabel", "").trim()
+                val parsed = if (whenTxt.isNotBlank()) NotebookEngine.parseChineseTimeSpec(whenTxt) else null
+                store.addNote(
+                    page = j.optString("page", "user"),
+                    text = j.optString("text", ""),
+                    detail = j.optString("detail", ""),
+                    source = "书桌小本子",
+                    whenLabel = whenTxt,
+                    happensAt = parsed?.happensAtMs,
+                    followUpAfter = parsed?.followUpAfterMs,
+                    manualEdit = true,
+                    createLinkedThread = parsed != null,
+                )
+                Haptics.gameTap(this@RoomActivity)
+                pushNotebookToRoom()
+            }
+        }
+
+        @JavascriptInterface
+        fun updateNote(jsonStr: String) = runOnUiThread {
+            runCatching {
+                val j = JSONObject(jsonStr)
+                val store = MemoryStore.get(this@RoomActivity)
+                val id = j.getLong("id")
+                if (j.optBoolean("acceptInvite", false)) {
+                    NotebookEngine.acceptPendingInvite(store, id)
+                } else {
+                    val hasWhen = j.has("whenLabel")
+                    val whenTxt = if (hasWhen) j.optString("whenLabel", "").trim() else null
+                    val clearSched = j.optBoolean("clearSchedule", false) || (hasWhen && whenTxt.isNullOrBlank())
+                    val parsed = if (!clearSched && !whenTxt.isNullOrBlank()) NotebookEngine.parseChineseTimeSpec(whenTxt) else null
+                    store.updateNote(
+                        id = id,
+                        page = if (j.has("page")) j.optString("page") else null,
+                        text = if (j.has("text")) j.optString("text") else null,
+                        detail = if (j.has("detail")) j.optString("detail") else null,
+                        status = if (j.has("status")) j.optString("status") else null,
+                        whenLabel = whenTxt,
+                        happensAt = parsed?.happensAtMs,
+                        followUpAfter = parsed?.followUpAfterMs,
+                        clearSchedule = clearSched,
+                        resetAskState = j.optBoolean("resetAskState", false) || (parsed != null),
+                        outcome = if (j.has("outcome")) j.optString("outcome") else null,
+                        feeling = if (j.has("feeling")) j.optString("feeling") else null,
+                        historyEntry = j.optString("historyEntry", ""),
+                        manualEdit = true,
+                    )
+                }
+                Haptics.gameTap(this@RoomActivity)
+                pushNotebookToRoom()
+            }
+        }
+
+        @JavascriptInterface
+        fun deleteNote(id: Long) = runOnUiThread {
+            MemoryStore.get(this@RoomActivity).deleteNote(id)
+            Haptics.gameTap(this@RoomActivity)
+            pushNotebookToRoom()
+            syncProfile()
+        }
+
+        @JavascriptInterface
+        fun startHerPlan(planId: String) = runOnUiThread {
+            val store = MemoryStore.get(this@RoomActivity)
+            NotebookEngine.startHerPlan(store, planId.ifBlank { NotebookEngine.PLAN_WHALE_BOOKMARK })
+            Haptics.gameWin(this@RoomActivity)
+            SoundFx.equip(this@RoomActivity)
+            pushNotebookToRoom()
+            syncProfile()
+        }
+
+        @JavascriptInterface
+        fun advanceHerPlan(planId: String) = runOnUiThread {
+            val store = MemoryStore.get(this@RoomActivity)
+            LivingPlanEngine.advancePlanOneSoloStep(store, planId)
+            Haptics.gameTap(this@RoomActivity)
+            SoundFx.equip(this@RoomActivity)
+            pushNotebookToRoom()
+            syncProfile()
+        }
+
+        @JavascriptInterface
+        fun setPlanColor(planId: String, colorId: String) = runOnUiThread {
+            val store = MemoryStore.get(this@RoomActivity)
+            LivingPlanEngine.setPlanColor(store, planId, colorId)
+            Haptics.gameTap(this@RoomActivity)
+            SoundFx.equip(this@RoomActivity)
+            pushNotebookToRoom()
+            syncProfile()
+        }
+
+        @JavascriptInterface
+        fun nameWhaleBookmark(customName: String) = runOnUiThread {
+            val store = MemoryStore.get(this@RoomActivity)
+            val ks = LivingPlanEngine.nameWhaleBookmark(store, customName)
+            if (ks != null) {
+                Haptics.gameWin(this@RoomActivity)
+                SoundFx.win(this@RoomActivity)
+                Toast.makeText(this@RoomActivity, "书签取名「${ks.customName}」并收进纪念品啦 🔖", Toast.LENGTH_SHORT).show()
+            }
+            pushNotebookToRoom()
+            syncProfile()
+        }
+
+        @JavascriptInterface
+        fun answerShare(shareId: String, optionId: String) = runOnUiThread {
+            val store = MemoryStore.get(this@RoomActivity)
+            val feedback = LivingPlanEngine.answerShare(this@RoomActivity, store, shareId, optionId)
+            Haptics.gameTap(this@RoomActivity)
+            SoundFx.equip(this@RoomActivity)
+            if (feedback.isNotBlank()) {
+                Toast.makeText(this@RoomActivity, feedback, Toast.LENGTH_SHORT).show()
+            }
+            pushNotebookToRoom()
+            syncProfile()
+        }
+
+        @JavascriptInterface
+        fun setKeepsakePlacement(id: String, placement: String) = runOnUiThread {
+            val store = MemoryStore.get(this@RoomActivity)
+            KeepsakeStore.setPlacement(store, id, placement)
+            Haptics.gameTap(this@RoomActivity)
+            syncProfile()
+        }
+
+        @JavascriptInterface
+        fun setCompanionStyle(styleId: String, remember: Boolean) = runOnUiThread {
+            val store = MemoryStore.get(this@RoomActivity)
+            RapportStore.setSessionStyle(styleId)
+            if (remember && styleId.isNotBlank()) {
+                RapportStore.rememberCompanionStyle(store, styleId)
+            }
+            Haptics.gameTap(this@RoomActivity)
+        }
+
+        @JavascriptInterface
+        fun toggleOrbitFish(speciesId: String) = runOnUiThread {
+            val store = MemoryStore.get(this@RoomActivity)
+            val (ok, msg) = FishStore.toggleOrbitFish(store, speciesId)
+            if (ok) {
+                Haptics.gameTap(this@RoomActivity)
+                SoundFx.equip(this@RoomActivity)
+                PetService.syncOrbitFish()
+            }
+            if (msg.isNotBlank()) Toast.makeText(this@RoomActivity, msg, Toast.LENGTH_SHORT).show()
+            syncProfile()
+        }
+
+        @JavascriptInterface
+        fun toggleRoomFish(speciesId: String) = runOnUiThread {
+            val store = MemoryStore.get(this@RoomActivity)
+            val (ok, msg) = FishStore.toggleRoomFish(store, speciesId)
+            if (ok) {
+                Haptics.gameTap(this@RoomActivity)
+                SoundFx.pop(this@RoomActivity)
+            }
+            if (msg.isNotBlank()) Toast.makeText(this@RoomActivity, msg, Toast.LENGTH_SHORT).show()
+            syncProfile()
+        }
+
+        @JavascriptInterface
+        fun setFishRoomMode(mode: String) = runOnUiThread {
+            val msg = FishStore.setRoomDisplayMode(MemoryStore.get(this@RoomActivity), mode)
+            Haptics.gameTap(this@RoomActivity)
+            Toast.makeText(this@RoomActivity, msg, Toast.LENGTH_SHORT).show()
+            syncProfile()
+        }
+
+        @JavascriptInterface
+        fun startDesktopFishing() = runOnUiThread {
+            if (!android.provider.Settings.canDrawOverlays(this@RoomActivity)) {
+                Toast.makeText(this@RoomActivity, "先允许小窝「显示在其他应用上层」才能去桌面钓鱼哦", Toast.LENGTH_LONG).show()
+                return@runOnUiThread
+            }
+            prefs.shown = true
+            PetService.send(this@RoomActivity, PetService.ACTION_START_FISHING)
+            moveTaskToBack(true)
+        }
+
+        @JavascriptInterface
+        fun proposePlanInvite(planId: String) = runOnUiThread {
+            val store = MemoryStore.get(this@RoomActivity)
+            val spec = NotebookEngine.HER_PLANS.firstOrNull { it.id == planId } ?: NotebookEngine.HER_PLANS.first()
+            NotebookEngine.proposeSharedIdea(store, spec.inviteProposal, source = "小屋计划")
+            Haptics.gameTap(this@RoomActivity)
+            pushNotebookToRoom()
+        }
 
         @JavascriptInterface
         fun settings() = runOnUiThread { startActivity(Intent(this@RoomActivity, SettingsActivity::class.java)) }
@@ -421,6 +645,11 @@ class RoomActivity : Activity() {
             }
             .setNegativeButton("取消", null)
             .show()
+    }
+
+    private fun pushNotebookToRoom() {
+        val q = JSONObject.quote(NotebookEngine.exportNotebookStateJson(MemoryStore.get(this), prefs.herName).toString())
+        web?.evaluateJavascript("window.nookling&&window.nookling.onNotebookUpdated&&window.nookling.onNotebookUpdated($q)", null)
     }
 
     private fun copyToClipboard(label: String, text: String) {

@@ -19,6 +19,7 @@ import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -44,6 +45,8 @@ class ChatOverlay(
     private val onToggleActiveWatch: () -> Boolean,
     private val onBubbleModeRequested: () -> Unit,
     private val onBlowBubblesRequested: () -> Unit,
+    private val onLocalCommand: ((String) -> String?)? = null,
+    private val onCompanionStyleChanged: ((String) -> Unit)? = null,
     private val onReplyShown: (String) -> Unit,
     private val onClosed: () -> Unit,
 ) {
@@ -56,6 +59,10 @@ class ChatOverlay(
     private var input: EditText? = null
     private var sendBtn: TextView? = null
     private var eyeBtn: TextView? = null
+    private var styleBarWrap: LinearLayout? = null
+    private var stylePills: MutableMap<String, TextView> = mutableMapOf()
+    private var rememberStyleBtn: TextView? = null
+    private var rememberStyleChecked = false
     private var latestApp: AppUsageInfo? = null
     private var pendingPhysicalNote: String = ""
     private var busy = false
@@ -101,7 +108,7 @@ class ChatOverlay(
         "sulky" -> Color.parseColor("#D95B43")
         "surprised" -> Color.parseColor("#D98C36")
         "sad" -> Color.parseColor("#6F9BD1")
-        "lonely" -> Color.parseColor("#B88B68")
+        "cozy" -> Color.parseColor("#6BB38E")
         else -> Color.parseColor("#58A677")
     }
 
@@ -128,6 +135,10 @@ class ChatOverlay(
         input = null
         sendBtn = null
         eyeBtn = null
+        styleBarWrap = null
+        stylePills.clear()
+        rememberStyleBtn = null
+        rememberStyleChecked = false
         busy = false
         onClosed()
     }
@@ -414,7 +425,97 @@ class ChatOverlay(
             dismiss()
             onBlowBubblesRequested()
         }
+        addQuickChip("💗 陪伴方式") {
+            val wrap = styleBarWrap ?: return@addQuickChip
+            wrap.visibility = if (wrap.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            refreshStylePills()
+        }
         container.addView(chipRow)
+
+        // Module 05 · Optional skippable 5-mode companion style bar (revealed on explicit emotion or tap)
+        val styleWrap = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBg(Color.parseColor("#FDF6EC"), Color.parseColor("#2A8C6239"), 16)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(6) }
+        }
+        val styleTopRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(5) }
+        }
+        val styleTitle = TextView(context).apply {
+            text = "现在想让我怎么陪你？（可跳过）"
+            textSize = 11f
+            setTextColor(Color.parseColor("#7D644E"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val remBtn = TextView(context).apply {
+            text = "○ 记住下次"
+            textSize = 10.5f
+            setTextColor(Color.parseColor("#8D735C"))
+            setPadding(dp(6), dp(2), dp(6), dp(2))
+            setOnClickListener {
+                rememberStyleChecked = !rememberStyleChecked
+                refreshStylePills()
+                val cur = RapportStore.sessionStyle
+                if (rememberStyleChecked && cur.isNotEmpty()) {
+                    RapportStore.rememberCompanionStyle(MemoryStore.get(context), cur)
+                    addSysPill("已记住你偏好的陪伴方式（可在记忆本→习惯里随时改掉）")
+                    scrollToBottom()
+                }
+            }
+        }
+        val skipStyleBtn = TextView(context).apply {
+            text = "收起"
+            textSize = 10.5f
+            setTextColor(Color.parseColor("#9B8572"))
+            setPadding(dp(6), dp(2), dp(4), dp(2))
+            setOnClickListener { styleWrap.visibility = View.GONE }
+        }
+        styleTopRow.addView(styleTitle)
+        styleTopRow.addView(remBtn)
+        styleTopRow.addView(skipStyleBtn)
+        styleWrap.addView(styleTopRow)
+
+        val styleHScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+        }
+        val styleRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        stylePills.clear()
+        for (spec in RapportStore.COMPANION_STYLES) {
+            val pill = TextView(context).apply {
+                text = "${spec.emoji} ${spec.label}"
+                textSize = 11.5f
+                paint.isFakeBoldText = true
+                setPadding(dp(10), dp(5), dp(10), dp(5))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { marginEnd = dp(6) }
+                setOnClickListener {
+                    selectCompanionStyle(spec.id)
+                }
+            }
+            stylePills[spec.id] = pill
+            styleRow.addView(pill)
+        }
+        styleHScroll.addView(styleRow)
+        styleWrap.addView(styleHScroll)
+        container.addView(styleWrap)
+        styleBarWrap = styleWrap
+        rememberStyleBtn = remBtn
+        refreshStylePills()
 
         // Sleek capsule composer
         val bar = LinearLayout(context).apply {
@@ -574,6 +675,43 @@ class ChatOverlay(
         }
         if (text.isNotEmpty()) {
             addUserBubble(text)
+            if (screenshotBase64.isNullOrEmpty()) {
+                val switchedStyle = RapportStore.detectCompanionStyleSwitch(text)
+                if (switchedStyle != null) {
+                    RapportStore.setSessionStyle(switchedStyle)
+                    if (rememberStyleChecked) {
+                        RapportStore.rememberCompanionStyle(MemoryStore.get(context), switchedStyle)
+                    }
+                    refreshStylePills()
+                    onCompanionStyleChanged?.invoke(switchedStyle)
+                    if (switchedStyle == RapportStore.STYLE_QUIET) {
+                        val store = MemoryStore.get(context)
+                        store.addMessage("user", text, latestApp?.appName ?: "", false)
+                        val quietReply = "好，我就安静坐在旁边陪着你，有需要再叫我"
+                        store.addMessage("assistant", quietReply, latestApp?.appName ?: "", false)
+                        busy = false
+                        sendBtn?.alpha = 1f
+                        updateHeader(latestApp)
+                        addHerBubble(quietReply, showAvatar = true)
+                        onReplyShown(quietReply)
+                        scrollToBottom()
+                        return
+                    }
+                } else if (RapportStore.detectExplicitEmotion(text)) {
+                    styleBarWrap?.visibility = View.VISIBLE
+                    refreshStylePills()
+                }
+                val localReply = onLocalCommand?.invoke(text)
+                if (!localReply.isNullOrBlank()) {
+                    busy = false
+                    sendBtn?.alpha = 1f
+                    updateHeader(latestApp)
+                    addHerBubble(localReply, showAvatar = true)
+                    onReplyShown(localReply)
+                    scrollToBottom()
+                    return
+                }
+            }
         }
         val thinking = addSysPill(if (!screenshotBase64.isNullOrEmpty()) "正凑过来瞧屏幕…" else "${Prefs(context).herName}正在打字…")
         scrollToBottom()
@@ -730,6 +868,44 @@ class ChatOverlay(
         }
         box.addView(tv)
         return tv
+    }
+
+    private fun selectCompanionStyle(styleId: String) {
+        val spec = RapportStore.styleById(styleId) ?: return
+        RapportStore.setSessionStyle(styleId)
+        if (rememberStyleChecked) {
+            RapportStore.rememberCompanionStyle(MemoryStore.get(context), styleId)
+        }
+        refreshStylePills()
+        onCompanionStyleChanged?.invoke(styleId)
+        val line = when (styleId) {
+            RapportStore.STYLE_LISTEN -> "好，我专心听你说，不插嘴也不急着出主意"
+            RapportStore.STYLE_QUIET -> "嗯，我就在旁边安安静静坐着陪你"
+            RapportStore.STYLE_CHEER -> "交给我啦，今天专门负责把你逗笑 ✨"
+            RapportStore.STYLE_ADVISE -> "嗯！把卡住的地方告诉我，我们一起想办法"
+            else -> "我就暖暖地待在你旁边陪着你呀"
+        }
+        addSysPill("已切换本次陪伴：${spec.emoji} ${spec.label}（${spec.shortHint}）")
+        addHerBubble(line, showAvatar = true)
+        onReplyShown(line)
+        scrollToBottom()
+    }
+
+    private fun refreshStylePills() {
+        val active = RapportStore.activeCompanionStyle(MemoryStore.get(context))
+        for ((id, tv) in stylePills) {
+            val sel = id == active
+            tv.setTextColor(Color.parseColor(if (sel) "#FFFFFF" else "#6E5640"))
+            tv.background = roundedBg(
+                Color.parseColor(if (sel) "#C67D4B" else "#F4EAE0"),
+                Color.parseColor(if (sel) "#C67D4B" else "#2A8C6239"),
+                99,
+            )
+        }
+        rememberStyleBtn?.apply {
+            text = if (rememberStyleChecked) "● 记住下次" else "○ 记住下次"
+            setTextColor(Color.parseColor(if (rememberStyleChecked) "#B5622B" else "#8D735C"))
+        }
     }
 
     private fun scrollToBottom() {

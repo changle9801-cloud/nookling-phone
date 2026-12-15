@@ -58,4 +58,12 @@ class PetBridge(private val pet: PetService) {
     /** Synced cozy procedural sound-effect cue (footsteps scaled by distance, glass knocks, skate shimmer). */
     @JavascriptInterface
     fun sfx(kind: String) = pet.post { pet.onSfx(kind) }
+
+    /** Live projected hand-bone normalized coordinates (0..1) inside the pet window for across-the-glass palm targets. */
+    @JavascriptInterface
+    fun onHandAnchor(nx: Float, ny: Float) = pet.post { pet.onHandAnchorUpdated(nx, ny) }
+
+    /** Live projected 3D fishing rod tip normalized coordinates inside the pet window for FishingOverlay silk line. */
+    @JavascriptInterface
+    fun onFishingRodTip(nx: Float, ny: Float) = pet.post { pet.onFishingRodTipUpdated(nx, ny) }
 }

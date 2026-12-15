@@ -84,6 +84,10 @@ class PetService : Service(), DragFrame.Listener {
         const val ACTION_TEST_MUSIC_GROOVE = "org.nookling.phone.TEST_MUSIC_GROOVE"
         const val ACTION_START_FOCUS_LOCK = "org.nookling.phone.START_FOCUS_LOCK"
         const val ACTION_STOP_FOCUS_LOCK = "org.nookling.phone.STOP_FOCUS_LOCK"
+        const val ACTION_CLEAN_BG = "org.nookling.phone.CLEAN_BG"
+        const val ACTION_QUIET_SHEET = "org.nookling.phone.QUIET_SHEET"
+        const val ACTION_START_FISHING = "org.nookling.phone.START_FISHING"
+        const val ACTION_STOP_FISHING = "org.nookling.phone.STOP_FISHING"
         const val ACTION_REFRESH_ACCESSORIES = "org.nookling.phone.REFRESH_ACCESSORIES"
         const val ACTION_RELOAD = "org.nookling.phone.RELOAD"
         const val ACTION_REFRESH_SETTINGS = "org.nookling.phone.REFRESH_SETTINGS"
@@ -122,6 +126,11 @@ class PetService : Service(), DragFrame.Listener {
         private const val MENU_GAMES = 22
         private const val MENU_ISLAND_HANG = 23
         private const val MENU_ISLAND_PEEK = 24
+        private const val MENU_CLEAN_BG = 25
+        private const val MENU_QUIET_COMPANION = 26
+        private const val MENU_PIN_SEAT = 27
+        private const val MENU_GLASS_INTERACT = 28
+        private const val MENU_FISHING = 29
         private const val MENU_ROOM = 4
         private const val MENU_MEMORY = 9
         private const val MENU_DND = 5
@@ -155,6 +164,11 @@ class PetService : Service(), DragFrame.Listener {
                 s.cancelHideAndSeek(restoreFloat = false)
                 s.miniGames?.dismiss(notifyClosed = false)
                 s.snackToss?.dismiss(notifyClosed = false)
+                s.boostClean?.dismiss()
+                s.cleaningBusy = false
+                s.knockSignal?.dismiss()
+                s.glassTouch?.dismiss()
+                s.stopFishing(notifyJs = false)
                 s.focusLock?.dismiss()
                 s.pendingGameInvite = null
                 s.applyWindowVisibility()
@@ -166,6 +180,10 @@ class PetService : Service(), DragFrame.Listener {
         }
 
         val running get() = current != null
+
+        fun syncOrbitFish() {
+            current?.let { s -> s.post { s.pushOrbitFishToJs() } }
+        }
 
         fun send(context: Context, action: String) {
             val intent = Intent(context, PetService::class.java).setAction(action)
@@ -208,6 +226,23 @@ class PetService : Service(), DragFrame.Listener {
     private var ledgeEditor: LedgeEditorOverlay? = null
     private var miniGames: MiniGameOverlay? = null
     private var snackToss: SnackTossOverlay? = null
+    private var boostClean: BoostCleanOverlay? = null
+    private var cleaningBusy = false
+    private var quietOverlay: QuietCompanionOverlay? = null
+    private var knockSignal: KnockSignalOverlay? = null
+    private var glassTouch: GlassTouchOverlay? = null
+    private var fishingOverlay: FishingOverlay? = null
+    private var fishingActive = false
+    private var fishingOnIsland = false
+    private var fishingGen = 0
+    private var fishingPhase = ""
+    private var fishingStartedAt = 0L
+    private var lastAutoFishingAt = 0L
+    private var lastHandNormX = 0.56f
+    private var lastHandNormY = 0.44f
+    private var pendingGlassPalmKind = ""
+    private var activeSeatPkg: String = ""
+    private var typingHomeSeatPkg: String? = null
     private var focusLock: FocusLockOverlay? = null
     private var launcherLingerSince = 0L
     private var lastFocusScoldAt = 0L
@@ -465,12 +500,19 @@ class PetService : Service(), DragFrame.Listener {
         sensorManager = getSystemService(SENSOR_SERVICE) as? SensorManager
         accelSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         bubbles = BubbleOverlay(this, wm)
+        boostClean = BoostCleanOverlay(this, wm)
         popups = PetPopupsOverlay(
             context = this,
             wm = wm,
             onEye = { triggerEyeLook() },
             onChat = { openChatOverlay() },
+            onQuiet = { openQuietCompanionSheet() },
             onGame = { openMiniGameHub() },
+            onFish = {
+                if (fishingActive) stopFishing(notifyJs = true, sayBye = true)
+                else startHighLedgeFishing(autoIdle = false)
+            },
+            onClean = { triggerBackgroundClean() },
             onBubble = {
                 launchBubbles("")
                 onPhysicalEvent("blow_bubbles")
@@ -546,6 +588,14 @@ class PetService : Service(), DragFrame.Listener {
                 launchBubbles("")
                 onPhysicalEvent("blow_bubbles")
             },
+            onLocalCommand = { text -> handleQuietChatIntent(text) },
+            onCompanionStyleChanged = { styleId ->
+                if (styleId == RapportStore.STYLE_QUIET) {
+                    enterQuietCompanion("daydream", speakFeedback = false)
+                } else if (prefs.quietCompanionActive) {
+                    exitQuietCompanion(speakFeedback = false)
+                }
+            },
             onReplyShown = { reply ->
                 if (petStage == "climbed" || petStage == "float") {
                     if (chatOverlay?.isOpen == true) {
@@ -586,6 +636,49 @@ class PetService : Service(), DragFrame.Listener {
             onReturnToRoom = { openHome() },
             onEmergencyUnlock = { cancelFocusLock(manual = true) },
         )
+        quietOverlay = QuietCompanionOverlay(
+            context = this,
+            wm = wm,
+            onToggleQuiet = { enable ->
+                if (enable) enterQuietCompanion(prefs.quietCompanionScene, speakFeedback = true)
+                else exitQuietCompanion(speakFeedback = true)
+            },
+            onSelectScene = { sceneId ->
+                enterQuietCompanion(sceneId, speakFeedback = false)
+                Haptics.gameTap(this)
+                SoundFx.equip(this)
+            },
+            onPinAppSeat = { pinCurrentSeat(forCurrentApp = true) },
+            onPinGlobalSeat = { pinCurrentSeat(forCurrentApp = false) },
+            onGoToSeat = { seat -> goToFavoriteSeat(seat, speakFeedback = true) },
+            onRemoveSeat = { scopePkg ->
+                SeatStore.remove(prefs, scopePkg)
+                if (activeSeatPkg == scopePkg) activeSeatPkg = ""
+                Haptics.gameTap(this)
+                SoundFx.pop(this)
+                syncPrivacyWatch()
+            },
+            onOpenLedgeEditor = { openLedgeEditor() },
+            onClosed = { lastActivityAt = SystemClock.uptimeMillis() },
+        )
+        knockSignal = KnockSignalOverlay(
+            context = this,
+            wm = wm,
+            onMatched = {
+                lastActivityAt = SystemClock.uptimeMillis()
+                HerMood.set("happy", 3, "对上了两下敲屏暗号")
+                Haptics.edgeKnockSummon(this)
+                SoundFx.win(this)
+                jsPerform("agree")
+                showBubbleText(listOf("嘿嘿，暗号对上啦 ♥", "收到你的两下敲屏啦 ✨", "嗯哼，只有咱俩懂的暗号~").random(), 3200L)
+                MemoryStore.get(this).logEvent("knock_signal", "完成了两下敲屏暗号互动（离线可用）")
+            },
+            onExpired = {
+                lastActivityAt = SystemClock.uptimeMillis()
+            },
+        )
+        glassTouch = GlassTouchOverlay(this, wm)
+        fishingOverlay = FishingOverlay(this, wm)
         HerMood.listener = { mood, energy, express -> onMood(mood, energy, express) }
         makeChannel()
         val heard = IntentFilter().apply {
@@ -640,6 +733,9 @@ class PetService : Service(), DragFrame.Listener {
                 bubbles?.dismiss()
                 quickReply?.dismiss()
                 chatOverlay?.dismiss()
+                knockSignal?.dismiss()
+                glassTouch?.dismiss()
+                stopFishing(notifyJs = true)
                 applyWindowVisibility()
                 updateNote()
             }
@@ -767,6 +863,21 @@ class PetService : Service(), DragFrame.Listener {
             ACTION_STOP_FOCUS_LOCK -> {
                 cancelFocusLock(manual = true)
             }
+            ACTION_CLEAN_BG -> {
+                prefs.shown = true
+                main.postDelayed({ triggerBackgroundClean() }, if (appInFront) 680L else 120L)
+            }
+            ACTION_START_FISHING -> {
+                prefs.shown = true
+                main.postDelayed({ startHighLedgeFishing(autoIdle = false) }, if (appInFront) 680L else 120L)
+            }
+            ACTION_STOP_FISHING -> {
+                stopFishing(notifyJs = true)
+            }
+            ACTION_QUIET_SHEET -> {
+                prefs.shown = true
+                main.postDelayed({ openQuietCompanionSheet() }, if (appInFront) 550L else 120L)
+            }
             ACTION_REFRESH_ACCESSORIES -> {
                 val accQ = JSONObject.quote(MemoryStore.get(this).activeAccessoriesCsv())
                 web?.evaluateJavascript("window.nookling&&window.nookling.setAccessories&&window.nookling.setAccessories($accQ)", null)
@@ -795,6 +906,11 @@ class PetService : Service(), DragFrame.Listener {
         if (hangingOnIsland) {
             clearIslandHangState(notifyJs = true)
         }
+        knockSignal?.dismiss()
+        glassTouch?.dismiss()
+        stopFishing(notifyJs = true)
+        pendingGlassPalmKind = ""
+        web?.evaluateJavascript("window.nookling&&window.nookling.startGlassInteract&&window.nookling.startGlassInteract('',0)", null)
         keyboard?.onScreenChanged()
         typingLedge = null // a different screen: the old heights mean nothing now
         typingHome = null
@@ -804,8 +920,10 @@ class PetService : Service(), DragFrame.Listener {
         if (petStage == "peek" || petStage == "climbed") positionForEdge(p, currentEdge) else {
             clamp(p)
             if (petStage == "float") {
-                standingLedge = null
-                p.y = floorY(p)
+                if (!reapplySeatAfterLayoutChange()) {
+                    standingLedge = null
+                    p.y = floorY(p)
+                }
             }
         }
         updateLayout()
@@ -813,7 +931,7 @@ class PetService : Service(), DragFrame.Listener {
         if (edgeKnock?.isShowing == true) edgeKnock?.show(area())
 
         if (orientationChanged && prefs.screenMotionReactEnabled && petStage == "float" &&
-            screenOn && !appInFront && !sensitiveHidden &&
+            screenOn && !appInFront && !sensitiveHidden && !prefs.quietCompanionActive &&
             !hideSeekActive && miniGames?.isOpen != true && snackToss?.isOpen != true
         ) {
             val isLandscape = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -841,6 +959,12 @@ class PetService : Service(), DragFrame.Listener {
         runCatching { unregisterReceiver(screen) }
         popups?.hideAll()
         bubbles?.dismiss()
+        boostClean?.dismiss()
+        cleaningBusy = false
+        quietOverlay?.dismiss(notifyClosed = false)
+        knockSignal?.dismiss()
+        glassTouch?.dismiss()
+        stopFishing(notifyJs = false)
         focusLock?.dismiss()
         edgeHideZone?.hide()
         islandSnap?.hide()
@@ -907,20 +1031,23 @@ class PetService : Service(), DragFrame.Listener {
             if ((roaming || perchedOnLedge) && roamStartAppPkg.isNotEmpty() && pkg != roamStartAppPkg) {
                 leavePerchToFloor()
             }
-            // If standing on an app-specific ledge that doesn't exist in the new app, drop gently!
-            if (standingLedge != null && activeLedges.none { it.id == standingLedge?.id } &&
-                petStage == "float" && !dragging && !falling && slidingRamp == null
-            ) {
-                standingLedge = null
-                web?.evaluateJavascript("window.nookling&&window.nookling.onDragEnd&&window.nookling.onDragEnd(false,true)", null)
-                startFall(0f, 0f)
+            if (!handleAppSwitchedForSeat(pkg)) {
+                // If standing on an app-specific ledge that doesn't exist in the new app, drop gently!
+                if (standingLedge != null && activeLedges.none { it.id == standingLedge?.id } &&
+                    petStage == "float" && !dragging && !falling && slidingRamp == null
+                ) {
+                    standingLedge = null
+                    web?.evaluateJavascript("window.nookling&&window.nookling.onDragEnd&&window.nookling.onDragEnd(false,true)", null)
+                    startFall(0f, 0f)
+                }
             }
         }
         ensureGrounded()
 
         if (typing) return // nothing of her own accord while the owner types
+        if (prefs.quietCompanionActive) return // Silent Companion Mode: stay visibly beside owner with ZERO unsolicited chatter/games/threads
         if (prefs.appearanceMode == Prefs.MODE_HIDDEN) return
-        if (hideSeekActive || miniGames?.isOpen == true || snackToss?.isOpen == true || chatOverlay?.isOpen == true || quickReply?.isOpen == true || ledgeEditor?.isOpen == true) return
+        if (hideSeekActive || fishingActive || miniGames?.isOpen == true || snackToss?.isOpen == true || chatOverlay?.isOpen == true || quickReply?.isOpen == true || ledgeEditor?.isOpen == true || quietOverlay?.isOpen == true) return
         if (System.currentTimeMillis() < prefs.dndUntilMs) return
 
         checkPhoneState()
@@ -952,6 +1079,11 @@ class PetService : Service(), DragFrame.Listener {
                 lastAutoScreenInteractAt = nowUptime
                 triggerVisualGroundingInteract(manual = false, knownApp = appInfo)
                 return
+            } else if (idleMs >= 165_000L && nowUptime - lastAutoFishingAt >= 18 * 60_000L && Random.nextFloat() < 0.22f) {
+                // Long idle autonomous high-ledge fishing (cozy, zero-pressure, pass-through touch!)
+                lastAutoFishingAt = nowUptime
+                startHighLedgeFishing(autoIdle = true)
+                return
             } else if (prefs.idleWanderEnabled && idleMs >= 55_000L && Random.nextFloat() < 0.42f) {
                 onStrollWish()
             }
@@ -964,6 +1096,10 @@ class PetService : Service(), DragFrame.Listener {
 
     private fun runAutonomousTurn(forceAct: Boolean, knownApp: AppUsageInfo? = null) {
         if (appInFront || !screenOn) return
+        if (!forceAct && prefs.quietCompanionActive) {
+            scheduleNextAutonomous()
+            return
+        }
         val appInfo = knownApp ?: AppTracker.currentApp(this, prefs)
         if (appInfo != null && appInfo.isSensitive) return
         scheduleNextAutonomous()
@@ -974,12 +1110,49 @@ class PetService : Service(), DragFrame.Listener {
             store.logEvent("app_seen", "注意到主人正在看「${appInfo.appName}」（已看 ${AppTracker.formatDuration(appInfo.sessionMs)}）")
         }
 
-        // Priority: if an unfinished 'thread' memory is due, proactively knock on the glass and check in about it!
+        // Priority 1: Due Little Notebook entry (pre-event cheer OR ask-once post-event check-in)
+        val dueNote = if (!forceAct && prefs.autoTidyEnabled) NotebookEngine.nextDueFollowUp(store) else null
+        if (dueNote != null) {
+            val isCheer = dueNote.kind == NotebookEngine.FollowUpKind.CHEER
+            Brain.noteFollowUp(this, dueNote, appInfo) { line ->
+                if (appInFront || !screenOn || sensitiveHidden || sensitiveHidingInProgress) return@noteFollowUp
+                if (typing || prefs.quietCompanionActive) return@noteFollowUp
+                if (System.currentTimeMillis() < prefs.dndUntilMs || prefs.appearanceMode == Prefs.MODE_HIDDEN) return@noteFollowUp
+                if (hideSeekActive || miniGames?.isOpen == true || snackToss?.isOpen == true ||
+                    chatOverlay?.isOpen == true || quickReply?.isOpen == true || quietOverlay?.isOpen == true
+                ) return@noteFollowUp
+                // Only mark asked/cheered right as it is ACTUALLY displayed to the owner!
+                store.markNoteFollowUpShown(dueNote.note.id, isCheer = isCheer)
+                store.addMessage("assistant", line, appInfo?.appName ?: "", false)
+                store.logEvent(
+                    if (isCheer) "note_cheer" else "note_followup",
+                    if (isCheer) "给「${dueNote.note.text.take(14)}」轻轻加油：「$line」"
+                    else "惦记「${dueNote.note.text.take(14)}」，敲屏轻问了一句：「$line」",
+                )
+                if (petStage == "hidden") {
+                    showPeekWithLine(line, alsoBubbles = false, proactive = true)
+                } else {
+                    jsPerform(if (isCheer) "game_cheer" else "call")
+                    showBubbleText(line, 15_000L, proactive = true)
+                }
+            }
+            return
+        }
+
+        // Priority 2: Legacy unlinked unfinished 'thread' memory with explicit due date (never re-asked if unanswered)
         val dueThread = if (!forceAct && prefs.autoTidyEnabled) store.dueThreads().firstOrNull() else null
         if (dueThread != null) {
-            store.markThreadNudged(dueThread.id)
             Brain.threadFollowUp(this, dueThread, appInfo) { line ->
-                if (appInFront || !screenOn || sensitiveHidden) return@threadFollowUp
+                if (appInFront || !screenOn || sensitiveHidden || sensitiveHidingInProgress) return@threadFollowUp
+                if (typing || prefs.quietCompanionActive) return@threadFollowUp
+                if (System.currentTimeMillis() < prefs.dndUntilMs || prefs.appearanceMode == Prefs.MODE_HIDDEN) return@threadFollowUp
+                if (hideSeekActive || miniGames?.isOpen == true || snackToss?.isOpen == true ||
+                    chatOverlay?.isOpen == true || quickReply?.isOpen == true || quietOverlay?.isOpen == true
+                ) return@threadFollowUp
+                // Only mark nudged right as it is actually displayed!
+                store.markThreadNudged(dueThread.id)
+                store.addMessage("assistant", line, appInfo?.appName ?: "", false)
+                store.logEvent("thread_followup", "想起「${dueThread.text.take(14)}」，敲屏轻问了一句：「$line」")
                 if (petStage == "hidden") {
                     showPeekWithLine(line, alsoBubbles = false, proactive = true)
                 } else {
@@ -990,8 +1163,32 @@ class PetService : Service(), DragFrame.Listener {
             return
         }
 
+        // Priority 3 (Module 07): One concrete sharing choice (bookmark finished/color/hairpiece/room decor),
+        // sharing the autonomous outing slot! If busy/DND/quiet, it waits quietly in her Little Notebook.
+        val pendingShare = if (!forceAct) LivingPlanEngine.nextPendingShareForScreen(store) else null
+        if (pendingShare != null) {
+            if (!typing && !prefs.quietCompanionActive && System.currentTimeMillis() >= prefs.dndUntilMs &&
+                prefs.appearanceMode != Prefs.MODE_HIDDEN && !sensitiveHidden && !sensitiveHidingInProgress
+            ) {
+                LivingPlanEngine.markShareShownOnScreen(store, pendingShare.id)
+                presentShareChoiceOnScreen(pendingShare)
+                return
+            }
+        }
+
+        // Priority 4 (Module 04): Occasional two-tap secret knock signal when floating quietly (100% offline!)
+        if (!forceAct && petStage == "float" && !typing && !prefs.quietCompanionActive &&
+            System.currentTimeMillis() >= prefs.dndUntilMs && Random.nextFloat() < 0.14f
+        ) {
+            triggerKnockSignal(proactive = true)
+            return
+        }
+
         Brain.autonomousTurn(this, state, appInfo, forceAct = forceAct) { decision ->
-            if (appInFront || !screenOn || sensitiveHidden) return@autonomousTurn
+            if (appInFront || !screenOn || sensitiveHidden || sensitiveHidingInProgress) return@autonomousTurn
+            if (!forceAct && (typing || prefs.quietCompanionActive || System.currentTimeMillis() < prefs.dndUntilMs || prefs.appearanceMode == Prefs.MODE_HIDDEN)) {
+                return@autonomousTurn
+            }
             val act = decision.action
             val say = decision.say
             when {
@@ -1325,6 +1522,7 @@ class PetService : Service(), DragFrame.Listener {
         if (!screenOn || sensitiveHidden) return
         if (!isTest && appInFront) return
         if (!isTest && !prefs.notifyKnockEnabled) return
+        if (!isTest && prefs.quietCompanionActive) return // Silent Companion Mode: suppress knocks & NEVER replay after exit
         if (!isTest && prefs.appearanceMode == Prefs.MODE_HIDDEN) return
         if (!isTest && System.currentTimeMillis() < prefs.dndUntilMs) return
         if (hideSeekActive || miniGames?.isOpen == true || snackToss?.isOpen == true ||
@@ -1543,6 +1741,11 @@ class PetService : Service(), DragFrame.Listener {
         if (appInFront || !screenOn) return
         popups?.hideAll()
         bubbles?.dismiss()
+        boostClean?.dismiss()
+        cleaningBusy = false
+        quietOverlay?.dismiss(notifyClosed = false)
+        knockSignal?.dismiss()
+        glassTouch?.dismiss()
         focusLock?.dismiss()
         quickReply?.dismiss()
         chatOverlay?.dismiss()
@@ -1556,14 +1759,18 @@ class PetService : Service(), DragFrame.Listener {
         val p = params
         if ((petStage == "float" || petStage == "climbed") && p != null) {
             petStage = "float"
+            if (reapplySeatAfterLayoutChange()) {
+                updateLayout()
+                popups?.reposition(petRect(), area())
+            }
             ensureGrounded()
-            if (activeLedges.isNotEmpty()) {
+            if (activeLedges.isNotEmpty() && !prefs.quietCompanionActive) {
                 val slides = activeLedges.count { it.isSlide }
                 val line = if (slides > 0) "记住啦！有滑梯可以玩诶~" else "记住这些隐形落脚线啦~"
                 showBubbleText(line, 3600L)
                 // Give a playful immediate hop onto one of the new ledges/slides after 900ms!
                 main.postDelayed({
-                    if (petStage == "float" && !dragging && !falling && slidingRamp == null) {
+                    if (petStage == "float" && !dragging && !falling && slidingRamp == null && !prefs.quietCompanionActive) {
                         tryHopToAnotherLedge(force = true)
                     }
                 }, 900L)
@@ -1573,7 +1780,7 @@ class PetService : Service(), DragFrame.Listener {
 
     /** Gravity invariant: she must ALWAYS stand on an active drawn ledge or the screen floor — NEVER float in thin air! */
     private fun ensureGrounded() {
-        if (petStage != "float" || appInFront || !screenOn || sensitiveHidden) return
+        if (petStage != "float" || appInFront || !screenOn || sensitiveHidden || fishingActive) return
         if (dragging || falling || sliding || skating || tiltSlideDir != 0 || walking || roaming || perchedOnLedge || slidingRamp != null || hangingOnIsland) return
         val p = params ?: return
         val a = area()
@@ -1643,6 +1850,8 @@ class PetService : Service(), DragFrame.Listener {
         pendingModeCall?.invoke()
         pendingModeCall = null
         sendMood(force = true)
+        syncQuietCompanionToJs()
+        pushOrbitFishToJs()
     }
 
     private fun onMood(mood: String, energy: Float, express: Boolean) {
@@ -1673,7 +1882,7 @@ class PetService : Service(), DragFrame.Listener {
         main.removeCallbacks(autoRetreat)
         petStage = "climbed"
         MemoryStore.get(this).logEvent("peek_tapped", "你探出脑袋后，主人点了你一下让你爬上来了")
-        popups?.showActions(petRect(), area(), prefs.eyeEnabled)
+        popups?.showActions(petRect(), area(), prefs.eyeEnabled, prefs.quietCompanionActive)
         updateNote()
         // Side/top edge climb-out: hop cleanly into screen gravity so she lands on a ledge or the floor instead of hovering!
         val edge = currentEdge
@@ -1760,12 +1969,12 @@ class PetService : Service(), DragFrame.Listener {
             Haptics.poke(this)
             SoundFx.poke(this)
             showBubbleText(listOf("哎呀别推我，荡好高呀😆", "再戳我就要手滑掉下去啦！", "呜呼~荡起来了！").random(), 2200L)
-            popups?.toggleActions(petRect(), area(), prefs.eyeEnabled)
+            popups?.toggleActions(petRect(), area(), prefs.eyeEnabled, prefs.quietCompanionActive)
             return
         }
         val isRepeatTap = now - lastBodyTapAt < 2200L
         lastBodyTapAt = now
-        if (isRepeatTap) {
+        if (isRepeatTap && !prefs.quietCompanionActive) {
             popups?.hideActions()
             handlePokeReaction(
                 kind = "body_poke",
@@ -1774,7 +1983,7 @@ class PetService : Service(), DragFrame.Listener {
             )
             return
         }
-        popups?.toggleActions(petRect(), area(), prefs.eyeEnabled)
+        popups?.toggleActions(petRect(), area(), prefs.eyeEnabled, prefs.quietCompanionActive)
     }
 
     fun onPhysicalEvent(kind: String) {
@@ -1793,6 +2002,20 @@ class PetService : Service(), DragFrame.Listener {
             MemoryStore.get(this).logEvent(kind, detail)
             recordPhysical(detail)
             showBubbleText(listOf("别拖我了！", "放手放手！", "我不走——", "要去哪啦！").random(), 2600L)
+            return
+        }
+        if (kind == "hold_hand") {
+            HerMood.set("happy", 3, "牵了会儿小手")
+            Haptics.palmPulse(this)
+            SoundFx.poke(this)
+            showBubbleText(listOf("牵住啦，手心暖暖的~", "嘿嘿，隔着玻璃牵一下手 ♥", "不松手哦~").random(), 3200L)
+            MemoryStore.get(this).logEvent("glass_interact", "隔着玻璃轻轻牵了会儿手")
+            return
+        }
+        if (kind == "gaze") {
+            HerMood.set("cozy", 2, "一起发呆对视")
+            Haptics.poke(this)
+            showBubbleText(listOf("嗯…就这么安静看一会儿也挺好", "对上眼神啦，继续发会儿呆吧~").random(), 3000L)
             return
         }
         when (kind) {
@@ -1827,6 +2050,13 @@ class PetService : Service(), DragFrame.Listener {
             }
             store.logEvent(kind, detail)
             recordPhysical(detail)
+            if (prefs.quietCompanionActive) {
+                if (kind == "head_pat") {
+                    SoundFx.pop(this)
+                    showBubbleText(listOf("嗯~", "嘿嘿", "我在这儿陪着你").random(), 1900L, proactive = false)
+                }
+                return
+            }
             handlePokeReaction(kind, detail, locals)
             return
         }
@@ -1843,6 +2073,20 @@ class PetService : Service(), DragFrame.Listener {
     }
 
     fun onHaptic(kind: String) {
+        if (kind == "hold_hand") {
+            HerMood.set("happy", 3, "牵了会儿小手")
+            Haptics.palmPulse(this)
+            SoundFx.poke(this)
+            showBubbleText(listOf("牵住啦，手心暖暖的~", "嘿嘿，隔着玻璃牵一下手 ♥", "不松手哦~").random(), 3200L)
+            MemoryStore.get(this).logEvent("glass_interact", "隔着玻璃轻轻牵了会儿手")
+            return
+        }
+        if (kind == "gaze") {
+            HerMood.set("cozy", 2, "一起发呆对视")
+            Haptics.poke(this)
+            showBubbleText(listOf("嗯…就这么安静看一会儿也挺好", "对上眼神啦，继续发会儿呆吧~").random(), 3000L)
+            return
+        }
         when (kind) {
             "knock" -> {
                 Haptics.knockTap(this)
@@ -2092,6 +2336,10 @@ class PetService : Service(), DragFrame.Listener {
     private fun handleQuickBubbleSend(text: String, onReply: (String) -> Unit) {
         HerMood.touched()
         lastActivityAt = SystemClock.uptimeMillis()
+        handleQuietChatIntent(text)?.let { localReply ->
+            onReply(localReply)
+            return
+        }
         if ("泡泡" in text) launchBubbles("")
         val appInfo = AppTracker.currentApp(this, prefs)
         val note = consumePhysicalNote()
@@ -2115,6 +2363,11 @@ class PetService : Service(), DragFrame.Listener {
         main.removeCallbacks(autoRetreat)
         popups?.hideAll()
         bubbles?.dismiss()
+        boostClean?.dismiss()
+        cleaningBusy = false
+        quietOverlay?.dismiss(notifyClosed = false)
+        knockSignal?.dismiss()
+        glassTouch?.dismiss()
         focusLock?.dismiss()
         quickReply?.dismiss()
         petStage = "retreat"
@@ -2125,7 +2378,8 @@ class PetService : Service(), DragFrame.Listener {
         if (!screenOn || pkg.isBlank()) return
         if (checkFocusLockForPackage(pkg, null)) return
         if (appInFront || pkg == packageName) return
-        evaluateForegroundPackage(pkg, null)
+        if (evaluateForegroundPackage(pkg, null)) return
+        onForegroundSeatCheck(pkg)
     }
 
     // ---- Focus Screen-Lock Supervisor ("专注锁屏 · 管手机防刷") ----
@@ -2254,11 +2508,12 @@ class PetService : Service(), DragFrame.Listener {
         focusLock?.show(appLabel, endMs, prefs.focusLockDurationMin)
     }
 
-    /** Lightweight 1.4s fallback watcher ONLY when Accessibility is off, screen is on, and user has blocked apps. */
+    /** Lightweight 1.4s fallback watcher ONLY when Accessibility is off, screen is on, and privacy/seats are active. */
     private fun syncPrivacyWatch() {
         main.removeCallbacks(privacyWatchTick)
-        val want = screenOn && !appInFront &&
-            (petStage != "hidden" || sensitiveHidden || sensitiveHidingInProgress) &&
+        val needWatch = (petStage != "hidden" || sensitiveHidden || sensitiveHidingInProgress ||
+            SeatStore.hasAny(prefs) || prefs.quietCompanionActive)
+        val want = screenOn && !appInFront && needWatch &&
             !ScreenEyeService.running && AppTracker.hasPermission(this)
         if (want) {
             main.postDelayed(privacyWatchTick, 1400L)
@@ -2270,7 +2525,9 @@ class PetService : Service(), DragFrame.Listener {
         if (ScreenEyeService.running) return
         val appInfo = AppTracker.currentApp(this, prefs)
         if (appInfo != null) {
-            evaluateForegroundPackage(appInfo.packageName, appInfo.appName)
+            if (!evaluateForegroundPackage(appInfo.packageName, appInfo.appName)) {
+                onForegroundSeatCheck(appInfo.packageName)
+            }
         }
         syncPrivacyWatch()
     }
@@ -2313,6 +2570,9 @@ class PetService : Service(), DragFrame.Listener {
         cancelHideAndSeek(restoreFloat = false)
         miniGames?.dismiss(notifyClosed = false)
         snackToss?.dismiss(notifyClosed = false)
+        knockSignal?.dismiss()
+        glassTouch?.dismiss()
+        stopFishing(notifyJs = true)
         pendingGameInvite = null
 
         // If she was already tucked away quietly, silently engage privacy shield without popping out!
@@ -2423,6 +2683,12 @@ class PetService : Service(), DragFrame.Listener {
         main.removeCallbacks(autoRetreat)
         popups?.hideAll()
         bubbles?.dismiss()
+        boostClean?.dismiss()
+        cleaningBusy = false
+        quietOverlay?.dismiss(notifyClosed = false)
+        knockSignal?.dismiss()
+        glassTouch?.dismiss()
+        stopFishing(notifyJs = true)
         focusLock?.dismiss()
         quickReply?.dismiss()
         if (petStage == "hidden") return
@@ -2498,6 +2764,11 @@ class PetService : Service(), DragFrame.Listener {
 
         popups?.hideAll()
         bubbles?.dismiss()
+        boostClean?.dismiss()
+        cleaningBusy = false
+        quietOverlay?.dismiss(notifyClosed = false)
+        knockSignal?.dismiss()
+        glassTouch?.dismiss()
         focusLock?.dismiss()
         quickReply?.dismiss()
         if (chatOverlay?.isOpen == true) chatOverlay?.dismiss()
@@ -2544,6 +2815,11 @@ class PetService : Service(), DragFrame.Listener {
         main.removeCallbacks(autoLeavePerch)
         popups?.hideAll()
         bubbles?.dismiss()
+        boostClean?.dismiss()
+        cleaningBusy = false
+        quietOverlay?.dismiss(notifyClosed = false)
+        knockSignal?.dismiss()
+        glassTouch?.dismiss()
         focusLock?.dismiss()
         quickReply?.dismiss()
         if (chatOverlay?.isOpen == true) chatOverlay?.dismiss()
@@ -2645,6 +2921,7 @@ class PetService : Service(), DragFrame.Listener {
         if (hideSeekActive || miniGames?.isOpen == true || snackToss?.isOpen == true || chatOverlay?.isOpen == true || quickReply?.isOpen == true || ledgeEditor?.isOpen == true) return
         if (!forceSpeak) {
             if (typing) return
+            if (prefs.quietCompanionActive) return // Silent Companion Mode: pause active screen-watching completely
             if (prefs.appearanceMode == Prefs.MODE_HIDDEN) return
             if (System.currentTimeMillis() < prefs.dndUntilMs) return
             if (!prefs.shown) return
@@ -2721,7 +2998,10 @@ class PetService : Service(), DragFrame.Listener {
                 canSpeakNow = canSpeakNow,
             ) { decision ->
                 watchBusy = false
-                if (appInFront || !screenOn || sensitiveHidden || dragging) return@activeScreenWatch
+                if (appInFront || !screenOn || sensitiveHidden || sensitiveHidingInProgress || dragging) return@activeScreenWatch
+                if (!forceSpeak && (typing || prefs.quietCompanionActive || System.currentTimeMillis() < prefs.dndUntilMs || prefs.appearanceMode == Prefs.MODE_HIDDEN)) {
+                    return@activeScreenWatch
+                }
                 val curApp = AppTracker.currentApp(this, prefs)
                 if (curApp != null && curApp.isSensitive) return@activeScreenWatch
                 if (startPkg.isNotEmpty() && curApp != null && curApp.packageName != startPkg && !forceSpeak) {
@@ -2776,13 +3056,107 @@ class PetService : Service(), DragFrame.Listener {
         }
     }
 
+    fun triggerBackgroundClean() {
+        if (cleaningBusy || !screenOn || appInFront || sensitiveHidden) return
+        cleaningBusy = true
+        lastActivityAt = SystemClock.uptimeMillis()
+        popups?.hideAll()
+        bubbles?.dismiss()
+        quickReply?.dismiss()
+        chatOverlay?.dismiss()
+        if (hangingOnIsland) clearIslandHangState(notifyJs = true)
+        if (petStage == "hidden") enterFloatMode()
+        if (petStage == "peek" || petStage == "climbed") {
+            petStage = "float"
+            web?.evaluateJavascript("window.nookling&&window.nookling.setStandingMode&&window.nookling.setStandingMode()", null)
+        }
+        stopWalk(tellPage = false)
+
+        Haptics.gameTap(this)
+        SoundFx.whoosh(this, rising = true)
+        web?.evaluateJavascript("window.nookling&&window.nookling.cleanSweep&&window.nookling.cleanSweep(2350)", null)
+
+        var latestReport: BackgroundCleaner.CleanReport? = null
+        var sweepFinished = false
+
+        fun deliverFinish() {
+            val rep = latestReport ?: return
+            if (!sweepFinished) return
+            cleaningBusy = false
+            if (!screenOn || appInFront || sensitiveHidden) return
+            web?.evaluateJavascript("window.nookling&&window.nookling.cleanFinish&&window.nookling.cleanFinish()", null)
+            Haptics.gameWin(this)
+            SoundFx.win(this)
+            HerMood.set("happy", 3, "帮主人打扫完手机后台啦")
+            MemoryStore.get(this).logEvent("clean_bg", "挥着魔法扫把帮主人清理了 ${rep.sweptCount} 个后台进程，自己稳稳留着")
+
+            val musicNote = if (rep.keptMusic) "，听歌软件我也帮你留着没关 ♪" else ""
+            val line = when {
+                rep.freedMb >= 20 ->
+                    "呼呼，扫干净啦！帮你整理了 ${rep.sweptCount} 个后台、腾出约 ${rep.freedMb} MB 内存（当前可用 ${rep.availGbText()} GB），我自己稳稳留着没扫掉哦 🧹✨$musicNote"
+                rep.usedPctAfter < rep.usedPctBefore ->
+                    "扫完啦！内存占用从 ${rep.usedPctBefore}% 降到 ${rep.usedPctAfter}%（可用 ${rep.availGbText()} GB），我自己乖乖留着呢 🧹✨$musicNote"
+                else ->
+                    "扫完啦！整理了 ${rep.sweptCount} 个后台并给手机瘦了身，当前可用内存 ${rep.availGbText()} GB，我自己稳稳留着没被清掉哦 🧹✨$musicNote"
+            }
+            showBubbleText(line, 6800L, proactive = false)
+        }
+
+        BackgroundCleaner.runClean(
+            context = this,
+            prefs = prefs,
+            onVisualsReady = { visuals, pctBefore ->
+                if (!cleaningBusy || !screenOn || appInFront || sensitiveHidden) return@runClean
+                boostClean?.launch(
+                    petRect = petRect(),
+                    safeArea = area(),
+                    visuals = visuals,
+                    usedPctBefore = pctBefore,
+                    onSweepDone = {
+                        sweepFinished = true
+                        deliverFinish()
+                    },
+                )
+            },
+            onDone = { report ->
+                latestReport = report
+                val badge = when {
+                    report.freedMb >= 20 -> "✨ 释放 ${report.freedMb} MB · 可用 ${report.availGbText()} GB"
+                    report.usedPctAfter < report.usedPctBefore -> "✨ 内存 ${report.usedPctBefore}% → ${report.usedPctAfter}% · 清理完成"
+                    else -> "✨ 已整理 ${report.sweptCount} 个后台 · 可用 ${report.availGbText()} GB"
+                }
+                boostClean?.updateResultBadge(badge)
+                if (sweepFinished) deliverFinish()
+            },
+        )
+
+        // Safety timeout guard in case overlay couldn't attach
+        main.postDelayed({
+            if (cleaningBusy) {
+                sweepFinished = true
+                if (latestReport != null) deliverFinish()
+                else {
+                    cleaningBusy = false
+                    web?.evaluateJavascript("window.nookling&&window.nookling.cleanFinish&&window.nookling.cleanFinish()", null)
+                }
+            }
+        }, 4200L)
+    }
+
     fun openHome() {
         popups?.hideAll()
         bubbles?.dismiss()
+        boostClean?.dismiss()
+        cleaningBusy = false
+        quietOverlay?.dismiss(notifyClosed = false)
+        knockSignal?.dismiss()
+        glassTouch?.dismiss()
         focusLock?.dismiss()
         cancelHideAndSeek(restoreFloat = false)
         miniGames?.dismiss(notifyClosed = false)
         snackToss?.dismiss(notifyClosed = false)
+        knockSignal?.dismiss()
+        glassTouch?.dismiss()
         pendingGameInvite = null
         quickReply?.dismiss()
         chatOverlay?.dismiss()
@@ -3010,16 +3384,18 @@ class PetService : Service(), DragFrame.Listener {
     }
 
     private fun triggerProactiveGameInvite() {
+        if (prefs.quietCompanionActive) return
         if (appInFront || !screenOn || sensitiveHidden || hideSeekActive || miniGames?.isOpen == true || snackToss?.isOpen == true) return
         lastGameInviteAt = SystemClock.uptimeMillis()
-        val gameId = listOf(
+        val candidates = listOf(
             MiniGameOverlay.GAME_LOOK,
             MiniGameOverlay.GAME_TOSS,
             MiniGameOverlay.GAME_GUESS,
             MiniGameOverlay.GAME_CHOICE,
             MiniGameOverlay.GAME_HIDE,
             MiniGameOverlay.GAME_TTT,
-        ).random()
+        )
+        val gameId = RapportStore.pickWeightedGame(MemoryStore.get(this), candidates)
         val (line, cta) = when (gameId) {
             MiniGameOverlay.GAME_HIDE -> listOf(
                 "好无聊呀，跟我玩一局躲猫猫嘛？我超会藏的！",
@@ -3083,7 +3459,12 @@ class PetService : Service(), DragFrame.Listener {
             },
             onTimeout = {
                 val stillPending = pendingGameInvite != null
+                val ignoredId = pendingGameInvite
                 pendingGameInvite = null
+                if (stillPending && ignoredId != null) {
+                    // Multi-decision frequency: 1 ignored invite NEVER reduces frequency; only repeated ignores (>=3) gently scale down!
+                    RapportStore.recordGameInviteOutcome(MemoryStore.get(this), ignoredId, "ignored")
+                }
                 if (stillPending && gameInvitePeeking && petStage == "peek" && !hideSeekActive && miniGames?.isOpen != true) {
                     gameInvitePeeking = false
                     startRetreat()
@@ -3097,6 +3478,7 @@ class PetService : Service(), DragFrame.Listener {
 
     private fun acceptPendingGameInvite(gameId: String) {
         pendingGameInvite = null
+        RapportStore.recordGameInviteOutcome(MemoryStore.get(this), gameId, "accepted")
         val wasPeeking = gameInvitePeeking || petStage == "peek"
         gameInvitePeeking = false
         main.removeCallbacks(autoRetreat)
@@ -3857,10 +4239,14 @@ class PetService : Service(), DragFrame.Listener {
         val togglePi = if (Build.VERSION.SDK_INT >= 26) PendingIntent.getForegroundService(this, 2, toggleIntent, flags)
         else PendingIntent.getService(this, 2, toggleIntent, flags)
 
-        val watchTag = if (prefs.activeWatchEnabled && ScreenEyeService.running) " · 👀 主动陪刷中" else ""
+        val watchTag = if (prefs.activeWatchEnabled && ScreenEyeService.running && !prefs.quietCompanionActive) " · 👀 主动陪刷中" else ""
         val status = when {
             prefs.appearanceMode == Prefs.MODE_HIDDEN && petStage == "hidden" ->
                 "${prefs.herName}被永久隐藏在屋里了 · 点此回小家喊她出来"
+            prefs.quietCompanionActive && petStage != "hidden" -> {
+                val scene = SeatStore.sceneById(prefs.quietCompanionScene)
+                "${prefs.herName}正在安静陪伴 · ${scene.emoji} ${scene.title}"
+            }
             petStage != "hidden" ->
                 "${prefs.herName}正在屏幕上陪你$watchTag"
             else ->
@@ -4606,6 +4992,34 @@ class PetService : Service(), DragFrame.Listener {
         passThroughUntilY = -1f
         startFall(dropVx, dp(35).toFloat())
         syncMotionSensor()
+
+        // Module 09 · Offer brief catch zone along her fall path; untouched -> she lands steadily on her own feet!
+        if (!aimedSlide && reason != "settings" && !appInFront && screenOn && !sensitiveHidden) {
+            val catchCenterX = (p.x + p.width / 2 + dropVx * 0.35f).roundToInt()
+            val catchY = (p.y + p.height + dp(130)).coerceAtMost(a.bottom - dp(120))
+            glassTouch?.openCatchZone(
+                centerX = catchCenterX,
+                catchY = catchY,
+                safeArea = a,
+                onCaught = {
+                    if (falling) {
+                        stopBody()
+                        HerMood.set("happy", 3, "从灵动岛跳下来被稳稳接住了")
+                        jsPerform("game_cheer")
+                        showBubbleText(listOf("稳稳接住啦！好有安全感 ✨", "哇被你一把接住咯 ♥", "嘿嘿，我就知道你会伸手接我~").random(), 3200L)
+                        MemoryStore.get(this).logEvent("glass_interact", "从灵动岛落下时被主人伸手接住了")
+                        main.postDelayed({
+                            if (!dragging && !hangingOnIsland && petStage == "float") {
+                                startFall(0f, dp(10).toFloat())
+                            }
+                        }, 650L)
+                    }
+                },
+                onMissed = {
+                    // Untouched: she lands steadily on her own feet with zero guilt!
+                },
+            )
+        }
     }
 
     private fun clearIslandHangState(notifyJs: Boolean) {
@@ -4640,6 +5054,7 @@ class PetService : Service(), DragFrame.Listener {
         HerMood.touched()
         lastActivityAt = SystemClock.uptimeMillis()
         clearIslandHangState(notifyJs = false)
+        if (fishingActive) stopFishing(notifyJs = true)
         resetMotionPose()
         stopBody() // caught: in mid-air, mid-slide, or mid-stroll
         dragging = true
@@ -4785,7 +5200,32 @@ class PetService : Service(), DragFrame.Listener {
             val detail = "主人把你轻轻放到了屏幕中间的一条隐形落脚线上"
             MemoryStore.get(this).logEvent("drag_ledge", detail)
             recordPhysical(detail)
-            if (!(shaken && dragShakeReported)) {
+            val curApp = AppTracker.currentApp(this, prefs)
+            val curPkg = curApp?.packageName?.takeIf { it.isNotBlank() && it != packageName } ?: lastSeenAppPkg
+            val bindToApp = curPkg.isNotBlank() && !AppTracker.isLauncher(curPkg)
+            val appLabel = if (bindToApp) {
+                curApp?.appName?.takeIf { it.isNotBlank() } ?: AppTracker.appLabel(this, curPkg)
+            } else {
+                "通用"
+            }
+            val existingSeat = SeatStore.findForApp(prefs, if (bindToApp) curPkg else "", includeGlobal = !bindToApp)
+            val alreadyThisLedge = existingSeat?.ledgeId == nearFlat.id
+            if (!alreadyThisLedge && !(shaken && dragShakeReported)) {
+                val prompt = if (bindToApp) {
+                    "这根落脚线好舒服~ 要我以后在「${appLabel.take(8)}」都坐这里吗？"
+                } else {
+                    "这根落脚线好舒服~ 以后坐这里吗？"
+                }
+                popups?.showSpeech(
+                    text = prompt,
+                    durationMs = 5600L,
+                    petRect = petRect(),
+                    safeArea = a,
+                    proactive = false,
+                    ctaLabel = "🪑 以后坐这里",
+                    onCtaClick = { pinCurrentSeat(forCurrentApp = bindToApp) },
+                )
+            } else if (!(shaken && dragShakeReported) && !prefs.quietCompanionActive) {
                 triggerAiReaction("drag_move", detail, listOf("站稳啦~", "这里视野不错", "放这儿刚刚好").random())
             }
             return
@@ -4904,7 +5344,7 @@ class PetService : Service(), DragFrame.Listener {
 
     /** From the page, now and then while she stands about: stroll along her current ledge/floor, or hop to another ledge/slide! */
     fun onStrollWish() {
-        if (!prefs.idleWanderEnabled || typing) return
+        if (!prefs.idleWanderEnabled || typing || prefs.quietCompanionActive) return
         if (petStage != "float" || dragging || falling || sliding || skating || tiltSlideDir != 0 ||
             walking || roaming || perchedOnLedge || slidingRamp != null || hangingOnIsland
         ) return
@@ -5107,7 +5547,10 @@ class PetService : Service(), DragFrame.Listener {
                 return
             }
         }
-        if (!onTypingLedge) typingHome = p.x to p.y
+        if (!onTypingLedge) {
+            typingHome = p.x to p.y
+            typingHomeSeatPkg = activeSeatPkg.takeIf { it.isNotBlank() || SeatStore.findGlobal(prefs) != null }
+        }
         val left = petRect().centerX() < a.centerX()
         val x0 = if (left) a.left.toFloat() else a.right - p.width * 0.8f
         fun fx(x: Float) = (x - a.left) / a.width()
@@ -5117,19 +5560,21 @@ class PetService : Service(), DragFrame.Listener {
         refreshActiveLedges(lastSeenAppPkg)
         leapTo(if (left) a.left + p.width * 0.5f else a.right - p.width * 0.5f, ledgeY)
         val now = SystemClock.uptimeMillis()
-        if (quickReply?.isOpen != true && (lastTypingSayAt == 0L || now - lastTypingSayAt > 10 * 60_000L)) {
+        if (!prefs.quietCompanionActive && quickReply?.isOpen != true && (lastTypingSayAt == 0L || now - lastTypingSayAt > 10 * 60_000L)) {
             lastTypingSayAt = now
             showBubbleText(listOf("你打字，我让让~", "让一让，别挡着你打字", "我去上面坐会儿~").random(), 1800L)
         }
     }
 
-    /** The keyboard has gone: back to where she was. */
+    /** The keyboard has gone: back to where she was (or back to her Favorite Seat cleanly!). */
     private fun onTypingOver() {
         main.removeCallbacks(typingOver)
         main.removeCallbacks(typingGuard)
         val home = typingHome
+        val savedSeatPkg = typingHomeSeatPkg
         val onTypingLedge = standingLedge?.id == TYPING_LEDGE_ID
         typingHome = null
+        typingHomeSeatPkg = null
         if (typingLedge != null) {
             typingLedge = null
             refreshActiveLedges(lastSeenAppPkg)
@@ -5142,7 +5587,10 @@ class PetService : Service(), DragFrame.Listener {
                 (petStage == "hidden" || petStage == "retreat")
             ) {
                 // Out of sight (her own app is open, screen off) she is simply there again when it ends.
-                if (!appInFront && screenOn && shouldUseDepthRunIn()) enterWithDepthRun() else enterFloatMode()
+                if (!appInFront && screenOn && shouldUseDepthRunIn() && !prefs.quietCompanionActive) enterWithDepthRun() else enterFloatMode()
+                if (savedSeatPkg != null || prefs.quietCompanionActive) {
+                    handleAppSwitchedForSeat(lastSeenAppPkg)
+                }
             }
             return
         }
@@ -5150,6 +5598,16 @@ class PetService : Service(), DragFrame.Listener {
         standingLedge = null
         val p = params ?: return
         if (petStage != "float" || dragging || falling || appInFront || !screenOn || sensitiveHidden || sensitiveHidingInProgress) return
+        val returnSeat = SeatStore.findForApp(prefs, lastSeenAppPkg, includeGlobal = prefs.quietCompanionActive)
+        if (returnSeat != null) {
+            val a = area()
+            val resolved = SeatStore.resolve(returnSeat, activeLedges, a, p.width, p.height, FOOT_Y_FRAC, floorY(p))
+            leapTo(
+                resolved.x + p.width * 0.5f,
+                resolved.y + p.height * FOOT_Y_FRAC,
+            )
+            return
+        }
         leapTo(
             (home?.first ?: p.x) + p.width * 0.5f,
             (home?.second ?: floorY(p)) + p.height * FOOT_Y_FRAC,
@@ -5606,6 +6064,9 @@ class PetService : Service(), DragFrame.Listener {
                     cancelHideAndSeek(restoreFloat = false)
                     miniGames?.dismiss(notifyClosed = false)
                     snackToss?.dismiss(notifyClosed = false)
+                    knockSignal?.dismiss()
+                    glassTouch?.dismiss()
+                    stopFishing(notifyJs = false)
                     pendingGameInvite = null
                     quickReply?.dismiss()
                     chatOverlay?.dismiss()
@@ -5656,8 +6117,20 @@ class PetService : Service(), DragFrame.Listener {
                 m.add(0, MENU_ISLAND_PEEK, 7, "🕳️ 从灵动岛探个头")
             }
             m.add(0, MENU_CHAT, 8, "💬 聊聊")
-            m.add(0, MENU_GAMES, 9, "🎮 玩小游戏（6款互动玩法）")
-            m.add(0, MENU_PROACTIVE_CHAT, 10, "敲屏发气泡聊一句")
+            m.add(
+                0,
+                MENU_QUIET_COMPANION,
+                9,
+                if (prefs.quietCompanionActive) "🔔 安静陪伴中（换场景 / 退出）" else "🤫 安静陪伴与专属座位",
+            )
+            if (standingLedge != null && !standingLedge!!.isSlide) {
+                m.add(0, MENU_PIN_SEAT, 10, "🪑 以后坐这里（设为专属座位）")
+            }
+            m.add(0, MENU_GAMES, 11, "🎮 玩小游戏（6款互动玩法）")
+            m.add(0, MENU_FISHING, 11, if (fishingActive) "🎣 收杆停止钓鱼" else "🎣 去高台钓鱼")
+            m.add(0, MENU_GLASS_INTERACT, 11, "✋ 玻璃互动（贴手/击掌/靠靠/暗号/盖毯）")
+            m.add(0, MENU_CLEAN_BG, 12, "🧹 魔法扫把清理后台")
+            m.add(0, MENU_PROACTIVE_CHAT, 11, "敲屏发气泡聊一句")
             m.add(0, MENU_DECIDE, 11, "✨ 让她自己决定做点啥")
             m.add(0, MENU_STRETCH, 12, "🙆‍♀️ 伸个懒腰打哈欠")
             m.add(0, MENU_BUBBLE, 13, "🫧 吹个泡泡")
@@ -5696,7 +6169,16 @@ class PetService : Service(), DragFrame.Listener {
                     }
                     MENU_ISLAND_PEEK -> triggerIslandPeekNow()
                     MENU_CHAT -> openChatOverlay()
+                    MENU_QUIET_COMPANION -> openQuietCompanionSheet()
+                    MENU_PIN_SEAT -> {
+                        val curApp = AppTracker.currentApp(this, prefs)
+                        val curPkg = curApp?.packageName?.takeIf { it.isNotBlank() && it != packageName } ?: lastSeenAppPkg
+                        pinCurrentSeat(forCurrentApp = curPkg.isNotBlank() && !AppTracker.isLauncher(curPkg))
+                    }
                     MENU_GAMES -> openMiniGameHub()
+                    MENU_FISHING -> if (fishingActive) stopFishing(notifyJs = true, sayBye = true) else startHighLedgeFishing(autoIdle = false)
+                    MENU_GLASS_INTERACT -> showGlassInteractMenu()
+                    MENU_CLEAN_BG -> triggerBackgroundClean()
                     MENU_PROACTIVE_CHAT -> triggerProactiveBubbleChat()
                     MENU_DECIDE -> runAutonomousTurn(forceAct = true)
                     MENU_STRETCH -> {
@@ -5751,6 +6233,704 @@ class PetService : Service(), DragFrame.Listener {
         } catch (e: Exception) {
             Log.w(TAG, "menu failed, opening settings", e)
             open(SettingsActivity::class.java)
+        }
+    }
+
+    // ---- Silent Companion Mode & Per-App Favorite Seats ("无声陪伴与专属座位") ----
+
+    fun openQuietCompanionSheet() {
+        if (!screenOn) return
+        lastActivityAt = SystemClock.uptimeMillis()
+        main.removeCallbacks(autoRetreat)
+        popups?.hideAll()
+        quickReply?.dismiss()
+        chatOverlay?.dismiss()
+        miniGames?.dismiss(notifyClosed = false)
+        if (petStage == "hidden" || petStage == "peek" || petStage == "retreat") {
+            enterFloatMode()
+        }
+        quietOverlay?.open { buildQuietSheetState() }
+    }
+
+    private fun buildQuietSheetState(): QuietCompanionOverlay.SheetState {
+        val curApp = AppTracker.currentApp(this, prefs)
+        val pkg = curApp?.packageName?.takeIf { it.isNotBlank() && it != packageName } ?: lastSeenAppPkg
+        val label = if (pkg.isNotBlank() && !AppTracker.isLauncher(pkg)) {
+            curApp?.appName?.takeIf { it.isNotBlank() } ?: AppTracker.appLabel(this, pkg)
+        } else {
+            "桌面"
+        }
+        return QuietCompanionOverlay.SheetState(
+            quietActive = prefs.quietCompanionActive,
+            currentSceneId = SeatStore.normalizeScene(prefs.quietCompanionScene),
+            onFlatLedge = standingLedge != null && !standingLedge!!.isSlide,
+            currentAppPkg = pkg,
+            currentAppLabel = label,
+            activeSeatPkg = activeSeatPkg,
+            savedSeats = SeatStore.load(prefs),
+        )
+    }
+
+    fun enterQuietCompanion(sceneId: String? = null, speakFeedback: Boolean = true) {
+        val cleanScene = SeatStore.normalizeScene(sceneId ?: prefs.quietCompanionScene)
+        prefs.quietCompanionActive = true
+        prefs.quietCompanionScene = cleanScene
+        pendingGameInvite = null
+        if (fishingActive) stopFishing(notifyJs = true)
+        main.removeCallbacks(autoRetreat)
+        if (petStage == "hidden" || petStage == "peek" || petStage == "retreat") {
+            enterFloatMode()
+        } else {
+            stopWalk(tellPage = false)
+            stopRoam(clearVisual = true)
+            if (hangingOnIsland) {
+                clearIslandHangState(notifyJs = true)
+            }
+        }
+        syncQuietCompanionToJs()
+        syncPrivacyWatch()
+        updateNote()
+        if (speakFeedback && screenOn && !appInFront && !sensitiveHidden) {
+            val spec = SeatStore.sceneById(cleanScene)
+            showBubbleText(spec.enterLine, 3400L, proactive = false)
+        }
+    }
+
+    fun exitQuietCompanion(speakFeedback: Boolean = true) {
+        val wasActive = prefs.quietCompanionActive
+        prefs.quietCompanionActive = false
+        // Reset ALL proactive clocks forward so ZERO suppressed notifications/comments/game invites ever back-send!
+        val nowUp = SystemClock.uptimeMillis()
+        lastActivityAt = nowUp
+        lastWatchSpokeAt = nowUp
+        lastGameInviteAt = nowUp
+        pendingGameInvite = null
+        scheduleNextAutonomous()
+        syncQuietCompanionToJs()
+        syncPrivacyWatch()
+        updateNote()
+        if (wasActive && speakFeedback && screenOn && !appInFront && !sensitiveHidden && petStage != "hidden") {
+            Haptics.gameTap(this)
+            showBubbleText("好呀，退出安静陪伴啦~ 有什么新鲜事随时聊", 3000L, proactive = false)
+        }
+    }
+
+    private fun syncQuietCompanionToJs() {
+        if (!pageReady) return
+        val active = prefs.quietCompanionActive
+        val sceneQ = JSONObject.quote(SeatStore.normalizeScene(prefs.quietCompanionScene))
+        web?.evaluateJavascript(
+            "window.nookling&&window.nookling.setQuietCompanion&&window.nookling.setQuietCompanion($active,$sceneQ)",
+            null,
+        )
+    }
+
+    /** Handles natural-language quiet triggers ("陪我一会儿", "并排看书", "不用安静了") offline with ZERO API calls. */
+    private fun handleQuietChatIntent(text: String): String? {
+        val intent = SeatStore.detectQuietIntent(text, prefs.quietCompanionActive) ?: return null
+        val (enter, requestedScene) = intent
+        val store = MemoryStore.get(this)
+        val appName = AppTracker.currentApp(this, prefs)?.appName ?: ""
+        store.addMessage("user", text, appName, false)
+        return if (enter) {
+            val sceneId = SeatStore.normalizeScene(requestedScene ?: prefs.quietCompanionScene)
+            enterQuietCompanion(sceneId, speakFeedback = false)
+            val reply = SeatStore.sceneById(sceneId).enterLine
+            store.addMessage("assistant", reply, appName, false)
+            Haptics.gameTap(this)
+            SoundFx.equip(this)
+            reply
+        } else {
+            exitQuietCompanion(speakFeedback = false)
+            val reply = "好呀，那我恢复正常陪你聊天啦~ 刚才有啥想聊的吗？"
+            store.addMessage("assistant", reply, appName, false)
+            Haptics.gameTap(this)
+            reply
+        }
+    }
+
+    /** Pins her current flat ledge (or safe floor position) as a per-app or global Favorite Seat. */
+    private fun pinCurrentSeat(forCurrentApp: Boolean) {
+        val p = params ?: return
+        val a = area()
+        val curApp = AppTracker.currentApp(this, prefs)
+        val pkg = if (forCurrentApp) {
+            (curApp?.packageName?.takeIf { it.isNotBlank() && it != packageName } ?: lastSeenAppPkg)
+                .takeIf { !AppTracker.isLauncher(it) } ?: ""
+        } else {
+            ""
+        }
+        val label = if (pkg.isBlank()) {
+            "通用座位"
+        } else {
+            curApp?.appName?.takeIf { it.isNotBlank() } ?: AppTracker.appLabel(this, pkg)
+        }
+        val flatLedge = standingLedge?.takeIf { !it.isSlide && it.id != TYPING_LEDGE_ID }
+        val feetX = p.x + p.width * 0.5f
+        val feetY = p.y + p.height * FOOT_Y_FRAC
+        val normX = ((feetX - a.left) / a.width().coerceAtLeast(1)).coerceIn(0.04f, 0.96f)
+        val normY = ((feetY - a.top) / a.height().coerceAtLeast(1)).coerceIn(0.08f, 0.98f)
+        val sceneId = SeatStore.normalizeScene(prefs.quietCompanionScene)
+
+        SeatStore.upsert(
+            prefs,
+            FavoriteSeat(
+                scopePkg = pkg,
+                scopeLabel = label,
+                ledgeId = flatLedge?.id ?: "",
+                normX = normX,
+                normY = normY,
+                scene = sceneId,
+            ),
+        )
+        activeSeatPkg = pkg
+        // Immediately settle into her chosen quiet scene on the newly pinned seat!
+        if (!prefs.quietCompanionActive) {
+            enterQuietCompanion(sceneId, speakFeedback = false)
+        } else {
+            syncQuietCompanionToJs()
+        }
+        syncPrivacyWatch()
+        Haptics.gameTap(this)
+        SoundFx.equip(this)
+        val sceneTitle = SeatStore.sceneById(sceneId).title
+        val msg = if (pkg.isBlank()) {
+            "记住啦！这里设为通用专属座位（$sceneTitle）🪑"
+        } else {
+            "记住啦！以后切回「${label.take(8)}」我就坐这里$sceneTitle 🪑"
+        }
+        showBubbleText(msg, 3600L, proactive = false)
+        quietOverlay?.refresh()
+    }
+
+    /** Moves her cleanly to a saved Favorite Seat (falling back safely if its ledge was deleted or screen folded). */
+    private fun goToFavoriteSeat(seat: FavoriteSeat, speakFeedback: Boolean) {
+        if (!screenOn || appInFront || sensitiveHidden) return
+        if (petStage == "hidden" || petStage == "peek" || petStage == "retreat") {
+            enterFloatMode()
+        }
+        val p = params ?: return
+        val a = area()
+        stopBody()
+        refreshActiveLedges(seat.scopePkg.ifBlank { lastSeenAppPkg })
+        val resolved = SeatStore.resolve(seat, activeLedges, a, p.width, p.height, FOOT_Y_FRAC, floorY(p))
+        p.x = resolved.x
+        p.y = resolved.y
+        standingLedge = resolved.ledge
+        activeSeatPkg = seat.scopePkg
+        clamp(p)
+        updateLayout()
+        popups?.reposition(petRect(), a)
+        val sceneId = SeatStore.normalizeScene(seat.scene.ifBlank { prefs.quietCompanionScene })
+        enterQuietCompanion(sceneId, speakFeedback = false)
+        Haptics.gameTap(this)
+        if (speakFeedback) {
+            val hint = if (resolved.fellBack) "原落脚线不见啦，我先坐到稳妥位置陪你~" else "坐回「${seat.scopeLabel.take(8)}」专属座位啦 🪑"
+            showBubbleText(hint, 2800L, proactive = false)
+        }
+    }
+
+    /** Fast foreground package hook (works even with screen-reading OFF!) to restore per-app Favorite Seats. */
+    private fun onForegroundSeatCheck(pkg: String) {
+        if (pkg.isBlank() || pkg == packageName || pkg == lastSeenAppPkg) return
+        // Immediately release temporary glass-touch / knock-signal windows on app switch so underlying apps are NEVER blocked!
+        if (glassTouch?.isOpen == true) {
+            glassTouch?.dismiss()
+            pendingGlassPalmKind = ""
+            web?.evaluateJavascript("window.nookling&&window.nookling.startGlassInteract&&window.nookling.startGlassInteract('',0)", null)
+        }
+        if (knockSignal?.isOpen == true) {
+            knockSignal?.dismiss()
+        }
+        lastSeenAppPkg = pkg
+        refreshActiveLedges(pkg)
+        if ((roaming || perchedOnLedge) && roamStartAppPkg.isNotEmpty() && pkg != roamStartAppPkg) {
+            leavePerchToFloor()
+        }
+        if (!handleAppSwitchedForSeat(pkg)) {
+            if (standingLedge != null && activeLedges.none { it.id == standingLedge?.id } &&
+                petStage == "float" && !dragging && !falling && slidingRamp == null
+            ) {
+                standingLedge = null
+                web?.evaluateJavascript("window.nookling&&window.nookling.onDragEnd&&window.nookling.onDragEnd(false,true)", null)
+                startFall(0f, 0f)
+            }
+        }
+    }
+
+    /**
+     * Restores her onto the target app's Favorite Seat (or global seat while in Quiet Companion Mode).
+     * Returns true if a seat placement was applied.
+     */
+    private fun handleAppSwitchedForSeat(pkg: String): Boolean {
+        if (!screenOn || appInFront || sensitiveHidden || sensitiveHidingInProgress) return false
+        if (dragging || hideSeekActive || miniGames?.isOpen == true || snackToss?.isOpen == true || ledgeEditor?.isOpen == true) return false
+        if (typing) return false
+
+        val appSeat = if (pkg.isNotBlank() && !AppTracker.isLauncher(pkg)) {
+            SeatStore.findForApp(prefs, pkg, includeGlobal = false)
+        } else {
+            null
+        }
+        val seat = appSeat ?: (if (prefs.quietCompanionActive) SeatStore.findGlobal(prefs) else null)
+        if (seat == null) {
+            if (activeSeatPkg.isNotBlank() && activeSeatPkg != pkg) {
+                activeSeatPkg = ""
+            }
+            return false
+        }
+
+        // Switching back into an app with a dedicated Favorite Seat brings her quietly to her seat!
+        if ((petStage == "hidden" || petStage == "peek" || petStage == "retreat") &&
+            prefs.shown && prefs.appearanceMode != Prefs.MODE_HIDDEN
+        ) {
+            enterFloatMode()
+        }
+        if (petStage != "float" && petStage != "climbed") return false
+        val p = params ?: return false
+        val a = area()
+        stopBody()
+        if (hangingOnIsland) clearIslandHangState(notifyJs = true)
+        refreshActiveLedges(pkg)
+        val resolved = SeatStore.resolve(seat, activeLedges, a, p.width, p.height, FOOT_Y_FRAC, floorY(p))
+        p.x = resolved.x
+        p.y = resolved.y
+        standingLedge = resolved.ledge
+        activeSeatPkg = seat.scopePkg
+        petStage = "float"
+        clamp(p)
+        updateLayout()
+        popups?.reposition(petRect(), a)
+        val targetScene = SeatStore.normalizeScene(seat.scene.ifBlank { prefs.quietCompanionScene })
+        if (appSeat != null || prefs.quietCompanionActive) {
+            prefs.quietCompanionActive = true
+            prefs.quietCompanionScene = targetScene
+            syncQuietCompanionToJs()
+            updateNote()
+        }
+        return true
+    }
+
+    /** Re-resolves the active Favorite Seat after fold/unfold/rotation or ledge deletion so she NEVER clips or disappears. */
+    private fun reapplySeatAfterLayoutChange(): Boolean {
+        val p = params ?: return false
+        val seat = when {
+            activeSeatPkg.isNotBlank() -> SeatStore.findForApp(prefs, activeSeatPkg, includeGlobal = false)
+            prefs.quietCompanionActive -> SeatStore.findForApp(prefs, lastSeenAppPkg, includeGlobal = true)
+            else -> null
+        } ?: return false
+        val a = area()
+        val resolved = SeatStore.resolve(seat, activeLedges, a, p.width, p.height, FOOT_Y_FRAC, floorY(p))
+        p.x = resolved.x
+        p.y = resolved.y
+        standingLedge = resolved.ledge
+        clamp(p)
+        return true
+    }
+
+    // ---- Modules 04, 07, 09 · Knock Signal, Sharing Choice & Across-the-Glass Tactile Interactions ----
+
+    fun onHandAnchorUpdated(nx: Float, ny: Float) {
+        lastHandNormX = nx.coerceIn(0.16f, 0.84f)
+        lastHandNormY = ny.coerceIn(0.14f, 0.82f)
+        val kind = pendingGlassPalmKind
+        if (kind.isEmpty()) return
+        pendingGlassPalmKind = ""
+        if (appInFront || !screenOn || sensitiveHidden) return
+        when (kind) {
+            "palm_press" -> {
+                glassTouch?.openPalmPress(
+                    petRect = petRect(),
+                    handNormX = lastHandNormX,
+                    handNormY = lastHandNormY,
+                    safeArea = area(),
+                    onAligned = {
+                        web?.evaluateJavascript("window.nookling&&window.nookling.setGlassPalmAligned&&window.nookling.setGlassPalmAligned(true)", null)
+                        HerMood.set("happy", 3, "隔着玻璃贴了贴掌心")
+                        showBubbleText(listOf("手心贴在一起暖暖的 ♥", "感受到你的温度啦~", "嗯，隔着玻璃也能碰到你").random(), 3200L)
+                    },
+                    onEnded = { completed ->
+                        web?.evaluateJavascript("window.nookling&&window.nookling.startGlassInteract&&window.nookling.startGlassInteract('',0)", null)
+                        if (completed) {
+                            MemoryStore.get(this).logEvent("glass_interact", "隔着屏幕玻璃完成了掌心贴手互动")
+                        }
+                    },
+                )
+            }
+            "high_five" -> {
+                glassTouch?.openHighFive(
+                    petRect = petRect(),
+                    handNormX = lastHandNormX,
+                    handNormY = lastHandNormY,
+                    safeArea = area(),
+                    onHit = {
+                        web?.evaluateJavascript("window.nookling&&window.nookling.startGlassInteract&&window.nookling.startGlassInteract('',0)", null)
+                        jsPerform("game_cheer")
+                        HerMood.set("excited", 3, "开心击掌")
+                        showBubbleText(listOf("啪！击掌成功✨", "耶！默契满分🙌", "好响亮的一下击掌~").random(), 3200L)
+                        MemoryStore.get(this).logEvent("glass_interact", "隔着玻璃开心击了个掌")
+                    },
+                    onExpired = {
+                        web?.evaluateJavascript("window.nookling&&window.nookling.startGlassInteract&&window.nookling.startGlassInteract('',0)", null)
+                    },
+                )
+            }
+        }
+    }
+
+    fun triggerKnockSignal(proactive: Boolean = false) {
+        if (appInFront || !screenOn || sensitiveHidden) return
+        if (petStage == "hidden") enterFloatMode()
+        knockSignal?.dismiss()
+        glassTouch?.dismiss()
+        jsPerform("knock_screen")
+        SoundFx.knock(this)
+        Haptics.knockTap(this)
+        main.postDelayed({
+            if (!appInFront && screenOn && !sensitiveHidden) {
+                SoundFx.knock(this)
+                Haptics.knockTap(this)
+            }
+        }, 230L)
+        if (!proactive) {
+            showBubbleText("叩叩~ 在我旁边轻点两下回暗号呀", 3200L, proactive = false)
+        }
+        knockSignal?.openBeside(petRect(), area())
+    }
+
+    fun showGlassInteractMenu() {
+        val anchor = root ?: return
+        popups?.hideAll()
+        try {
+            val popup = PopupMenu(ContextThemeWrapper(this, android.R.style.Theme_DeviceDefault_Light), anchor, Gravity.END)
+            val m = popup.menu
+            m.add(0, 1, 0, "✋ 贴手（把手指对准她的掌心）")
+            m.add(0, 2, 1, "🙌 击掌（拍一下她举起的手）")
+            m.add(0, 3, 2, "🫧 靠靠（贴着玻璃蹭一下）")
+            m.add(0, 4, 3, "👀 发呆对视")
+            m.add(0, 5, 4, "🛏️ 给打盹的她盖上小毯子")
+            m.add(0, 6, 5, "🚪 两下敲屏暗号互动（离线可用）")
+            popup.setOnMenuItemClickListener { item ->
+                when (item.itemId) {
+                    1 -> startGlassInteract("palm_press")
+                    2 -> startGlassInteract("high_five")
+                    3 -> startGlassInteract("lean")
+                    4 -> startGlassInteract("gaze")
+                    5 -> tuckNapBlanket()
+                    6 -> triggerKnockSignal(proactive = false)
+                }
+                true
+            }
+            popup.show()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun startGlassInteract(kind: String) {
+        if (appInFront || !screenOn || sensitiveHidden) return
+        if (petStage == "hidden") enterFloatMode()
+        knockSignal?.dismiss()
+        glassTouch?.dismiss()
+        val kq = JSONObject.quote(kind)
+        when (kind) {
+            "palm_press" -> {
+                pendingGlassPalmKind = "palm_press"
+                web?.evaluateJavascript("window.nookling&&window.nookling.startGlassInteract&&window.nookling.startGlassInteract($kq,8800)", null)
+                showBubbleText("把手贴在玻璃上啦，对准我的掌心贴过来~", 3400L, proactive = false)
+            }
+            "high_five" -> {
+                pendingGlassPalmKind = "high_five"
+                web?.evaluateJavascript("window.nookling&&window.nookling.startGlassInteract&&window.nookling.startGlassInteract($kq,7000)", null)
+                showBubbleText("举起手啦！来击个掌🙌", 3200L, proactive = false)
+            }
+            "lean" -> {
+                web?.evaluateJavascript("window.nookling&&window.nookling.startGlassInteract&&window.nookling.startGlassInteract($kq,4200)", null)
+                Haptics.palmPulse(this)
+                SoundFx.poke(this)
+                HerMood.set("cozy", 2, "贴着玻璃靠了一会儿")
+                showBubbleText(listOf("靠在你这边歇一会儿~", "隔着玻璃轻轻靠一下 ♥").random(), 3200L, proactive = false)
+            }
+            "gaze" -> {
+                web?.evaluateJavascript("window.nookling&&window.nookling.startGlassInteract&&window.nookling.startGlassInteract($kq,4500)", null)
+                Haptics.poke(this)
+                showBubbleText("嗯…就这样安静对视一会儿也挺好 ✨", 3200L, proactive = false)
+            }
+        }
+    }
+
+    fun tuckNapBlanket() {
+        if (appInFront || !screenOn || sensitiveHidden) return
+        if (petStage == "hidden") enterFloatMode()
+        if (!prefs.quietCompanionActive || prefs.quietCompanionScene != "night_nap") {
+            enterQuietCompanion("night_nap", speakFeedback = false)
+        }
+        web?.evaluateJavascript("window.nookling&&window.nookling.setNapBlanket&&window.nookling.setNapBlanket(true)", null)
+        Haptics.palmPulse(this)
+        SoundFx.equip(this)
+        showBubbleText("唔…暖呼呼的小毯子盖好啦 🌙", 3000L, proactive = false)
+        MemoryStore.get(this).logEvent("glass_interact", "给打盹的她轻轻盖上了小毯子")
+    }
+
+    /** Module 07 · Brings one concrete sharing question to the screen edge (or opens home to answer). */
+    private fun presentShareChoiceOnScreen(share: PendingShare) {
+        val cta = when (share.kind) {
+            "bookmark_ready_show" -> "🐋 回小屋取名字"
+            "bookmark_color" -> "🎨 帮她挑颜色"
+            "try_hairpiece" -> "🎀 帮她挑发饰"
+            else -> "🏠 一起拿主意"
+        }
+        if (petStage == "hidden") {
+            showPeekWithLine(share.prompt, alsoBubbles = false, proactive = true)
+            return
+        }
+        jsPerform("call")
+        Haptics.knockTap(this)
+        popups?.showSpeech(
+            text = share.prompt,
+            durationMs = 13_000L,
+            petRect = petRect(),
+            safeArea = area(),
+            proactive = true,
+            ctaLabel = cta,
+            onCtaClick = {
+                popups?.hideAll()
+                openHome()
+            },
+            onTimeout = {},
+        )
+        MemoryStore.get(this).logEvent("share_prompt", "来找你分享并请你拿主意：「${share.title}」")
+    }
+
+    // ---- High-Ledge Cozy Fishing System (Manual + Long-Idle Auto-Fishing + Orbiting 3D Fish!) ----
+
+    fun pushOrbitFishToJs() {
+        if (!pageReady) return
+        val json = FishStore.orbitFishJson(MemoryStore.get(this)).toString()
+        val q = JSONObject.quote(json)
+        web?.evaluateJavascript("window.nookling&&window.nookling.setOrbitFish&&window.nookling.setOrbitFish($q)", null)
+    }
+
+    fun onFishingRodTipUpdated(nx: Float, ny: Float) {
+        if (!fishingActive) return
+        val r = petRect()
+        val screenX = r.left + r.width() * nx
+        val screenY = r.top + r.height() * ny
+        fishingOverlay?.updateRodTip(screenX, screenY)
+    }
+
+    fun startHighLedgeFishing(autoIdle: Boolean = false) {
+        if (appInFront || !screenOn || sensitiveHidden || sensitiveHidingInProgress) return
+        if (prefs.quietCompanionActive && autoIdle) return
+        if (prefs.quietCompanionActive && !autoIdle) exitQuietCompanion(speakFeedback = false)
+        if (petStage == "hidden" || petStage == "peek" || petStage == "retreat") enterFloatMode()
+        val p = params ?: return
+        val a = area()
+
+        stopFishing(notifyJs = false)
+        stopBody()
+        clearIslandHangState(notifyJs = true)
+        knockSignal?.dismiss()
+        glassTouch?.dismiss()
+        popups?.hideAll()
+
+        // Pick best high perch: (1) highest user-drawn flat ledge in upper 58%, (2) Dynamic Island, (3) safe upper side ledge
+        refreshActiveLedges()
+        val highFlat = activeLedges
+            .filter { !it.isSlide && it.id != TYPING_LEDGE_ID && it.py1(a) < a.top + a.height() * 0.58f }
+            .minByOrNull { it.py1(a) }
+        val island = if (highFlat == null && prefs.dynamicIslandEnabled) currentIslandSpec() else null
+
+        var targetX: Int
+        var targetY: Int
+        var perchDesc: String
+        fishingOnIsland = false
+
+        when {
+            highFlat != null -> {
+                val midX = ((highFlat.px1(a) + highFlat.px2(a)) * 0.5f).roundToInt()
+                val surfY = highFlat.surfaceYAt(midX.toFloat(), a).roundToInt()
+                targetX = (midX - p.width / 2).coerceIn(a.left, (a.right - p.width).coerceAtLeast(a.left))
+                targetY = (surfY - (p.height * FOOT_Y_FRAC).roundToInt()).coerceIn(a.top + dp(6), a.bottom - p.height)
+                standingLedge = highFlat
+                perchDesc = "跳上高台落脚线"
+            }
+            island != null -> {
+                targetX = (island.pillRect.centerX() - p.width / 2).coerceIn(a.left, (a.right - p.width).coerceAtLeast(a.left))
+                targetY = (island.pillRect.bottom - (p.height * 0.56f).roundToInt()).coerceIn(a.top + dp(4), a.bottom - p.height)
+                standingLedge = null
+                fishingOnIsland = true
+                perchDesc = "爬上灵动岛高台"
+            }
+            else -> {
+                val onRight = (p.x + p.width / 2) >= a.centerX()
+                targetX = if (onRight) (a.right - p.width - dp(12)).coerceAtLeast(a.left) else (a.left + dp(12))
+                targetY = (a.top + (a.height() * 0.16f).roundToInt()).coerceAtLeast(a.top + dp(28))
+                standingLedge = null
+                perchDesc = "跳到屏幕高处"
+            }
+        }
+
+        p.x = targetX
+        p.y = targetY
+        clamp(p)
+        updateLayout()
+
+        fishingActive = true
+        fishingStartedAt = SystemClock.uptimeMillis()
+        lastAutoFishingAt = fishingStartedAt
+        val gen = ++fishingGen
+
+        val startRodX = p.x + p.width * 0.72f
+        val startRodY = p.y + p.height * 0.34f
+        fishingOverlay?.open(startRodX, startRodY, a)
+
+        val intro = if (autoIdle) {
+            listOf("闲着没事，我${perchDesc}挂机钓会儿鱼啦 🎣", "${perchDesc}甩一杆，你忙你的不用管我~").random()
+        } else {
+            listOf("好耶！${perchDesc}甩杆开钓咯 🎣", "坐稳啦，看看今天能从屏幕里钓出什么鱼~").random()
+        }
+        showBubbleText(intro, 3400L, proactive = false)
+        beginFishingCastCycle(gen)
+    }
+
+    private fun setJsFishingState(phase: String, fishJson: String = "") {
+        val pq = JSONObject.quote(phase)
+        val fq = JSONObject.quote(fishJson)
+        web?.evaluateJavascript(
+            "window.nookling&&window.nookling.setFishingState&&window.nookling.setFishingState($pq,$fq)",
+            null,
+        )
+    }
+
+    private fun beginFishingCastCycle(gen: Int) {
+        if (!fishingActive || gen != fishingGen) return
+        // Auto pack up calmly after ~12 minutes so she doesn't stay perched forever
+        if (SystemClock.uptimeMillis() - fishingStartedAt > 12 * 60_000L) {
+            stopFishing(notifyJs = true, sayBye = true)
+            return
+        }
+        fishingPhase = "cast"
+        fishingOverlay?.setPhase("cast")
+        setJsFishingState("cast")
+        SoundFx.whoosh(this, rising = false)
+        Haptics.gameTap(this)
+
+        main.postDelayed({
+            if (!fishingActive || gen != fishingGen) return@postDelayed
+            fishingPhase = "wait"
+            fishingOverlay?.setPhase("wait")
+            setJsFishingState("wait")
+            SoundFx.pop(this)
+
+            val waitMs = Random.nextLong(12_000L, 25_000L)
+            main.postDelayed({
+                triggerFishingBite(gen)
+            }, waitMs)
+        }, 1550L)
+    }
+
+    private fun triggerFishingBite(gen: Int) {
+        if (!fishingActive || gen != fishingGen) return
+        if (appInFront || !screenOn || sensitiveHidden) {
+            stopFishing(notifyJs = true)
+            return
+        }
+        fishingPhase = "bite"
+        fishingOverlay?.setPhase("bite")
+        setJsFishingState("bite")
+        Haptics.knockTap(this)
+        SoundFx.notifyChime(this)
+
+        var handled = false
+        fishingOverlay?.showBiteTarget(area()) {
+            if (!handled && fishingActive && gen == fishingGen) {
+                handled = true
+                resolveFishingReel(gen, isManual = true)
+            }
+        }
+
+        // If user is busy and doesn't tap within 5.5s, dismiss touch ring & she gently auto-reels on her own!
+        main.postDelayed({
+            if (!handled && fishingActive && gen == fishingGen && fishingPhase == "bite") {
+                handled = true
+                fishingOverlay?.dismissBiteTouch()
+                resolveFishingReel(gen, isManual = false)
+            }
+        }, 5600L)
+    }
+
+    private fun resolveFishingReel(gen: Int, isManual: Boolean) {
+        if (!fishingActive || gen != fishingGen) return
+        fishingPhase = "reel"
+        fishingOverlay?.setPhase("reel")
+        setJsFishingState("reel")
+        if (isManual) Haptics.gameTap(this)
+
+        val snap = PhoneState.snapshot(this)
+        val store = MemoryStore.get(this)
+        val outcome = FishStore.rollAndRecordCatch(
+            store = store,
+            isManual = isManual,
+            onIsland = fishingOnIsland,
+            isNight = snap.isLateNight || snap.hour >= 21 || snap.hour < 5,
+            isMusic = sentMusicPlaying,
+            isCharging = snap.isCharging,
+        )
+
+        main.postDelayed({
+            if (!fishingActive || gen != fishingGen) return@postDelayed
+            if (outcome.caught && outcome.species != null) {
+                val sp = outcome.species
+                fishingPhase = "catch"
+                fishingOverlay?.setPhase("catch", sp.colorPrimary, sp.emoji)
+                setJsFishingState("catch", sp.toCatalogJson().toString())
+                Haptics.gameWin(this)
+                SoundFx.win(this)
+                HerMood.set(if (sp.rarity == "legendary" || sp.rarity == "rare") "excited" else "happy", 3, "钓到了${sp.name}")
+                pushOrbitFishToJs()
+
+                val prefix = when {
+                    outcome.isNewSpecies -> "✨ 图鉴新收录！"
+                    outcome.isNewRecord -> "📏 刷新最大纪录！"
+                    isManual -> "🎣 漂亮拉杆！"
+                    else -> "🎣 挂机小惊喜！"
+                }
+                val rar = FishStore.rarityLabel(sp.rarity)
+                showBubbleText(
+                    "$prefix 钓到${rar}「${sp.emoji}${sp.name}」(${outcome.sizeCm}cm) +${outcome.coinsEarned}⭐",
+                    4600L,
+                    proactive = false,
+                )
+            } else {
+                fishingPhase = "wait"
+                fishingOverlay?.setPhase("wait")
+                setJsFishingState("wait")
+                if (!typing) showBubbleText(outcome.missLine, 3000L, proactive = false)
+            }
+
+            main.postDelayed({
+                if (fishingActive && gen == fishingGen) {
+                    beginFishingCastCycle(gen)
+                }
+            }, 3400L)
+        }, 1550L)
+    }
+
+    fun stopFishing(notifyJs: Boolean = true, sayBye: Boolean = false) {
+        val was = fishingActive
+        fishingActive = false
+        fishingOnIsland = false
+        fishingPhase = ""
+        fishingGen++
+        fishingOverlay?.dismiss()
+        if (was && notifyJs) {
+            setJsFishingState("")
+            if (sayBye && !appInFront && screenOn && !sensitiveHidden) {
+                showBubbleText("收好鱼竿啦，回小屋鱼图鉴就能看到钓到的鱼哦 🐟", 3200L, proactive = false)
+            }
+            if (petStage == "float" && !dragging && standingLedge == null) {
+                startFall(0f, dp(10).toFloat())
+            }
         }
     }
 

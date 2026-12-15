@@ -101,4 +101,12 @@ object Haptics {
     /** Gentle sighing pulse when losing or time runs out. */
     fun gameLose(context: Context) =
         waveform(context, longArrayOf(0, 18, 48, 14), intArrayOf(0, 88, 0, 52))
+
+    /** Warm gentle double heartbeat pulse when pressing palms across the glass. */
+    fun palmPulse(context: Context) =
+        waveform(context, longArrayOf(0, 12, 95, 16), intArrayOf(0, 54, 0, 84))
+
+    /** Crisp cheerful slap pulse for high-five or catching her mid-fall. */
+    fun highFive(context: Context) =
+        waveform(context, longArrayOf(0, 16, 36, 12), intArrayOf(0, 118, 0, 76))
 }

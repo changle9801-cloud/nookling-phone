@@ -9,6 +9,8 @@ import * as THREE from "three";
 import { GLTFLoader } from "./vendor/GLTFLoader.js";
 import { OrbitControls } from "./vendor/OrbitControls.js";
 import { Her, HEIGHT, drawLoop, app } from "./her.js";
+import { buildRoomAquarium, build3DFishMesh, animate3DFish, disposeGroup } from "./accessories.js";
+import { mountNotebook } from "./notebook_ui.js";
 
 const CELL = 1.0;
 const N = 4;
@@ -503,6 +505,295 @@ function regHit(mesh, kind, floor) {
   regHit(pageL, "diary", 1);
   regHit(pageR, "diary", 1);
   regHit(spark, "diary", 1);
+}
+
+// 0b. Always-present 3D Little Notebook ("她的小笔记") right beside the Diary on 1F Desk!
+{
+  const nb = new THREE.Group();
+  nb.position.set(1.94, 0.71, 0.48);
+  nb.rotation.y = 0.24;
+  const nbCover = new THREE.Mesh(
+    new THREE.BoxGeometry(0.22, 0.028, 0.27),
+    new THREE.MeshStandardMaterial({ color: "#5e9e7e", roughness: 0.6 }),
+  );
+  const nbPages = new THREE.Mesh(
+    new THREE.BoxGeometry(0.20, 0.022, 0.25),
+    new THREE.MeshStandardMaterial({ color: "#fffaf0", roughness: 0.88 }),
+  );
+  nbPages.position.set(0.008, 0.004, 0);
+  const nbBand = new THREE.Mesh(
+    new THREE.BoxGeometry(0.024, 0.032, 0.276),
+    new THREE.MeshStandardMaterial({ color: "#d68452", roughness: 0.5 }),
+  );
+  nbBand.position.set(0.062, 0.001, 0);
+  const nbTag = new THREE.Mesh(
+    new THREE.BoxGeometry(0.036, 0.006, 0.09),
+    new THREE.MeshStandardMaterial({ color: "#ffd872", roughness: 0.4 }),
+  );
+  nbTag.position.set(-0.02, 0.017, 0.14);
+  nb.add(nbCover, nbPages, nbBand, nbTag);
+  floor1Group.add(nb);
+  regHit(nbCover, "notebook", 1);
+  regHit(nbPages, "notebook", 1);
+  regHit(nbBand, "notebook", 1);
+}
+
+// 0c. Modules 06/07/08 · Visible 3D Living-Plan & Keepsake Props right on 1F Desk (separate from shop themes!)
+const living3d = {};
+{
+  // (a) Colored 3D Whale Bookmark (moves between flat on desk vs tucked peeking out of the 3D notebook vs stowed!)
+  const bmGrp = new THREE.Group();
+  bmGrp.position.set(1.74, 0.715, 0.72);
+  bmGrp.rotation.y = -0.35;
+  const bmCardMat = new THREE.MeshStandardMaterial({ color: "#76b8ec", roughness: 0.45 });
+  const bmCard = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.010, 0.21), bmCardMat);
+  const bmWhale = new THREE.Mesh(
+    new THREE.SphereGeometry(0.028, 12, 10),
+    new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.4 }),
+  );
+  bmWhale.scale.set(0.95, 0.35, 1.35);
+  bmWhale.position.set(0, 0.008, 0.01);
+  const bmTail = new THREE.Mesh(
+    new THREE.ConeGeometry(0.022, 0.036, 4),
+    new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.4 }),
+  );
+  bmTail.rotation.x = -Math.PI * 0.38;
+  bmTail.position.set(0, 0.014, -0.042);
+  const bmRibbon = new THREE.Mesh(
+    new THREE.BoxGeometry(0.018, 0.006, 0.06),
+    new THREE.MeshStandardMaterial({ color: "#ffd872", roughness: 0.4 }),
+  );
+  bmRibbon.position.set(0, 0.006, 0.12);
+  bmGrp.add(bmCard, bmWhale, bmTail, bmRibbon);
+  bmGrp.visible = false;
+  floor1Group.add(bmGrp);
+  regHit(bmCard, "keepsake", 1);
+  living3d.bookmark = bmGrp;
+  living3d.bookmarkMat = bmCardMat;
+  living3d.bookmarkRibbon = bmRibbon;
+
+  // (b) 3D Growing & Blooming Window Flower Pot (grow_flower stages 0..3 — NEVER withers!)
+  const flGrp = new THREE.Group();
+  flGrp.position.set(2.26, 0.70, 0.26);
+  const pot = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.082, 0.058, 0.12, 14),
+    new THREE.MeshStandardMaterial({ color: "#cf7d52", roughness: 0.78 }),
+  );
+  pot.position.y = 0.06;
+  const soil = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.074, 0.074, 0.015, 14),
+    new THREE.MeshStandardMaterial({ color: "#5c402c", roughness: 0.92 }),
+  );
+  soil.position.y = 0.118;
+  const sprout = new THREE.Group();
+  const stem = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.008, 0.010, 0.14, 8),
+    new THREE.MeshStandardMaterial({ color: "#4e9e5c", roughness: 0.6 }),
+  );
+  stem.position.y = 0.18;
+  const leafL = new THREE.Mesh(
+    new THREE.SphereGeometry(0.032, 10, 8),
+    new THREE.MeshStandardMaterial({ color: "#5db86b", roughness: 0.55 }),
+  );
+  leafL.scale.set(1.4, 0.35, 0.7);
+  leafL.position.set(-0.036, 0.17, 0);
+  leafL.rotation.z = 0.45;
+  const leafR = leafL.clone();
+  leafR.position.set(0.036, 0.18, 0);
+  leafR.rotation.z = -0.45;
+  sprout.add(stem, leafL, leafR);
+
+  const bud = new THREE.Mesh(
+    new THREE.SphereGeometry(0.028, 10, 10),
+    new THREE.MeshStandardMaterial({ color: "#f69ca8", roughness: 0.42 }),
+  );
+  bud.position.y = 0.255;
+
+  const bloom = new THREE.Group();
+  bloom.position.y = 0.26;
+  const petalMat = new THREE.MeshStandardMaterial({ color: "#ff9eb5", roughness: 0.38, emissive: "#e86484", emissiveIntensity: 0.14 });
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const pet = new THREE.Mesh(new THREE.SphereGeometry(0.026, 10, 8), petalMat);
+    pet.scale.set(1.0, 0.45, 1.25);
+    pet.position.set(Math.cos(a) * 0.034, 0, Math.sin(a) * 0.034);
+    pet.rotation.y = -a;
+    bloom.add(pet);
+  }
+  const center = new THREE.Mesh(
+    new THREE.SphereGeometry(0.020, 10, 10),
+    new THREE.MeshStandardMaterial({ color: "#ffd85e", roughness: 0.35 }),
+  );
+  bloom.add(center);
+
+  flGrp.add(pot, soil, sprout, bud, bloom);
+  flGrp.visible = false;
+  floor1Group.add(flGrp);
+  regHit(pot, "notebook", 1);
+  living3d.flower = { group: flGrp, sprout, bud, bloom };
+
+  // (c) 3D Prepared Little Gift Box (prep_gift plan!)
+  const giftGrp = new THREE.Group();
+  giftGrp.position.set(2.22, 0.76, 0.72);
+  giftGrp.rotation.y = 0.32;
+  const gBox = new THREE.Mesh(
+    new THREE.BoxGeometry(0.13, 0.11, 0.13),
+    new THREE.MeshStandardMaterial({ color: "#fff2df", roughness: 0.55 }),
+  );
+  const gRib1 = new THREE.Mesh(
+    new THREE.BoxGeometry(0.136, 0.116, 0.024),
+    new THREE.MeshStandardMaterial({ color: "#df7652", roughness: 0.42 }),
+  );
+  const gRib2 = new THREE.Mesh(
+    new THREE.BoxGeometry(0.024, 0.116, 0.136),
+    new THREE.MeshStandardMaterial({ color: "#df7652", roughness: 0.42 }),
+  );
+  giftGrp.add(gBox, gRib1, gRib2);
+  giftGrp.visible = false;
+  floor1Group.add(giftGrp);
+  regHit(gBox, "notebook", 1);
+  living3d.giftBox = giftGrp;
+
+  // (d) 3D Keepsake Mini Photo Frame (first_meet / project_frame keepsakes!)
+  const frGrp = new THREE.Group();
+  frGrp.position.set(1.76, 0.78, 0.22);
+  frGrp.rotation.y = 0.42;
+  const frWood = new THREE.Mesh(
+    new THREE.BoxGeometry(0.13, 0.16, 0.022),
+    new THREE.MeshStandardMaterial({ color: "#b67746", roughness: 0.52 }),
+  );
+  const frPic = new THREE.Mesh(
+    new THREE.BoxGeometry(0.098, 0.124, 0.025),
+    new THREE.MeshStandardMaterial({ color: "#fff7e8", roughness: 0.4 }),
+  );
+  const frHeart = new THREE.Mesh(
+    new THREE.SphereGeometry(0.020, 10, 8),
+    new THREE.MeshStandardMaterial({ color: "#e57b65", roughness: 0.35 }),
+  );
+  frHeart.position.set(0, 0.01, 0.014);
+  frGrp.add(frWood, frPic, frHeart);
+  frGrp.visible = false;
+  floor1Group.add(frGrp);
+  regHit(frWood, "keepsake", 1);
+  living3d.frame = frGrp;
+
+  // (e) 3D Keepsake Mini Chess Scroll (first_win_board keepsake!)
+  const chGrp = new THREE.Group();
+  chGrp.position.set(1.56, 0.712, 0.44);
+  chGrp.rotation.y = -0.18;
+  const chBoard = new THREE.Mesh(
+    new THREE.BoxGeometry(0.13, 0.012, 0.13),
+    new THREE.MeshStandardMaterial({ color: "#f2dfbe", roughness: 0.65 }),
+  );
+  const chDot = new THREE.Mesh(
+    new THREE.TorusGeometry(0.022, 0.006, 8, 16),
+    new THREE.MeshStandardMaterial({ color: "#d66846", roughness: 0.4 }),
+  );
+  chDot.rotation.x = Math.PI / 2;
+  chDot.position.y = 0.009;
+  chGrp.add(chBoard, chDot);
+  chGrp.visible = false;
+  floor1Group.add(chGrp);
+  regHit(chBoard, "keepsake", 1);
+  living3d.chess = chGrp;
+
+  // (f) 3D Keepsake Mini Focus Lamp (focus_lamp keepsake!)
+  const lpGrp = new THREE.Group();
+  lpGrp.position.set(2.04, 0.70, 0.16);
+  const lpBase = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.052, 0.062, 0.024, 14),
+    new THREE.MeshStandardMaterial({ color: "#9c6b42", roughness: 0.55 }),
+  );
+  lpBase.position.y = 0.012;
+  const lpStem = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.010, 0.012, 0.14, 10),
+    new THREE.MeshStandardMaterial({ color: "#cfa26b", roughness: 0.35, metalness: 0.45 }),
+  );
+  lpStem.position.y = 0.09;
+  const lpShade = new THREE.Mesh(
+    new THREE.ConeGeometry(0.074, 0.09, 14, 1, true),
+    new THREE.MeshStandardMaterial({ color: "#ffe5a8", emissive: "#ffb84c", emissiveIntensity: 0.55, roughness: 0.35, side: THREE.DoubleSide }),
+  );
+  lpShade.position.y = 0.18;
+  lpGrp.add(lpBase, lpStem, lpShade);
+  lpGrp.visible = false;
+  floor1Group.add(lpGrp);
+  regHit(lpShade, "keepsake", 1);
+  living3d.lamp = lpGrp;
+}
+
+// 0d. Fishing System · 1F 3D Glass Aquarium + Free-Floating Magic Air Fish (separate from shop themes!)
+const roomAquarium = buildRoomAquarium();
+roomAquarium.position.set(0.46, 0, 1.38);
+roomAquarium.rotation.y = Math.PI / 2;
+roomAquarium.visible = false;
+floor1Group.add(roomAquarium);
+regHit(roomAquarium.userData.hitbox, "aquarium", 1);
+regHit(roomAquarium.userData.standHitbox, "aquarium", 1);
+
+const roomFloatFishGroup = new THREE.Group();
+cube.add(roomFloatFishGroup);
+let tankFishEntries = [];
+let floatFishEntries = [];
+
+function syncRoomFish3D() {
+  const dex = roomContext.fishDex;
+  if (!dex) return;
+  const mode = dex.roomMode || "tank";
+  const roomFish = Array.isArray(dex.roomFish) ? dex.roomFish : [];
+  const orbitFish = Array.isArray(dex.orbitFish) ? dex.orbitFish : [];
+
+  // Orbiting 3D fish around her body in the room too!
+  her?.setOrbitFish?.(orbitFish);
+
+  // Clear previous tank & floating meshes cleanly
+  for (const e of tankFishEntries) { e.mesh.removeFromParent(); disposeGroup(e.mesh); }
+  tankFishEntries = [];
+  for (const e of floatFishEntries) { e.mesh.removeFromParent(); disposeGroup(e.mesh); }
+  floatFishEntries = [];
+
+  const showTank = roomFish.length > 0 && (mode === "tank" || mode === "both");
+  const showFloat = roomFish.length > 0 && (mode === "float" || mode === "both");
+  roomAquarium.visible = showTank;
+
+  if (showTank) {
+    const tankList = mode === "both" ? roomFish.filter((_, idx) => idx % 2 === 0) : roomFish;
+    const fg = roomAquarium.userData.fishGroup;
+    const b = roomAquarium.userData.tankBounds;
+    tankList.forEach((sp, i) => {
+      const m = build3DFishMesh(sp, "figurine", 0.58);
+      fg.add(m);
+      tankFishEntries.push({
+        mesh: m,
+        rx: b.rx * (0.55 + (i % 3) * 0.16),
+        ry: b.ry * (0.45 + (i % 2) * 0.25),
+        rz: b.rz * (0.48 + (i % 2) * 0.24),
+        speed: (0.72 + (i % 3) * 0.22) * (i % 2 === 0 ? 1 : -1),
+        phase: i * 1.45,
+        yOff: ((i % 3) - 1) * 0.055,
+      });
+    });
+  }
+
+  if (showFloat) {
+    const floatList = mode === "both" ? roomFish.filter((_, idx) => idx % 2 === 1) : roomFish;
+    floatList.forEach((sp, i) => {
+      const m = build3DFishMesh(sp, "figurine", 0.96);
+      roomFloatFishGroup.add(m);
+      const onSecond = i % 2 === 1;
+      floatFishEntries.push({
+        mesh: m,
+        cx: onSecond ? 2.0 : 1.9,
+        cy: onSecond ? FLOOR_H + 1.22 : 1.38,
+        cz: onSecond ? 2.0 : 2.1,
+        rx: 0.72 + (i % 3) * 0.18,
+        rz: 0.65 + (i % 2) * 0.22,
+        bob: 0.12 + (i % 2) * 0.05,
+        speed: (0.42 + (i % 3) * 0.12) * (i % 2 === 0 ? 1 : -1),
+        phase: i * 1.68,
+      });
+    });
+  }
 }
 
 // 1. Fairy Lights (attached to back & left walls on both floors -> respects automatic wall cutaways!)
@@ -1037,9 +1328,34 @@ function renderGiftCard() {
   }
 }
 
+const deskNotebook = mountNotebook($("desk-pane-notebook"), {
+  app,
+  onToast: (msg) => showToast(msg),
+});
+let activeDeskTab = "notebook";
+
+function openDeskBooks(tab = "notebook") {
+  activeDeskTab = tab === "diary" ? "diary" : "notebook";
+  const nbPane = $("desk-pane-notebook");
+  const dyPane = $("desk-pane-diary");
+  if (nbPane) nbPane.style.display = activeDeskTab === "notebook" ? "block" : "none";
+  if (dyPane) dyPane.style.display = activeDeskTab === "diary" ? "flex" : "none";
+  for (const b of $("desk-tabs")?.querySelectorAll("button[data-tab]") || []) {
+    b.classList.toggle("on", b.dataset.tab === activeDeskTab);
+  }
+  if (activeDeskTab === "notebook") deskNotebook.reload();
+  else renderDiaryUi();
+  openSheet("diary-sheet");
+}
+
+$("desk-tabs")?.addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-tab]");
+  if (b) openDeskBooks(b.dataset.tab);
+});
+
 $("coin-pill")?.addEventListener("click", () => { syncShopUi(); openSheet("shop-sheet"); });
 $("shop-btn")?.addEventListener("click", () => { syncShopUi(); openSheet("shop-sheet"); });
-$("diary-btn")?.addEventListener("click", () => { renderDiaryUi(); openSheet("diary-sheet"); });
+$("diary-btn")?.addEventListener("click", () => openDeskBooks("diary"));
 $("focus-btn")?.addEventListener("click", () => { syncShopUi(); openSheet("focus-sheet"); });
 
 $("diary-write-btn")?.addEventListener("click", () => {
@@ -1561,10 +1877,26 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
 
 async function handleDecorOrFurnitureTap(kind) {
   app?.haptic?.("tap");
+  if (kind === "aquarium") {
+    renderFishDexUi();
+    openSheet("fish-sheet");
+    showToast("🐟 小家鱼缸：点击图鉴可切换围着她游 / 放进小家");
+    return;
+  }
+  if (kind === "keepsake") {
+    renderKeepsakesUi();
+    openSheet("keepsake-sheet");
+    if (!focusActive) sendHerToSit("chair", "在书桌前看看珍藏的小纪念品 🔖");
+    return;
+  }
+  if (kind === "notebook") {
+    openDeskBooks("notebook");
+    if (!focusActive) sendHerToSit("chair", "在书桌前翻看她的小笔记 🗒️");
+    return;
+  }
   if (kind === "diary" || kind === "desk") {
-    renderDiaryUi();
-    openSheet("diary-sheet");
-    if (!focusActive) sendHerToSit("chair", "在书桌前翻看今日手账 📖");
+    openDeskBooks(kind === "desk" ? "notebook" : "diary");
+    if (!focusActive) sendHerToSit("chair", kind === "desk" ? "在书桌前翻开小本子 🗒️" : "在书桌前翻看今日手账 📖");
     return;
   }
   if (kind === "arcade_mini") {
@@ -1931,6 +2263,9 @@ $("chat-form").addEventListener("submit", (e) => {
   if (!text) return;
   chatInput.value = "";
   addBubble("user", text);
+  if (/很累|好累|累坏|好烦|烦死|难过|委屈|压力|焦虑|心情不好|崩溃|不开心|想哭|郁闷/.test(text)) {
+    $("room-cstyle-bar")?.classList.add("open");
+  }
   if (!app?.sendRoomChat) {
     addBubble("her", "（在手机 App 里才能调用模型聊天哦）");
     return;
@@ -1940,6 +2275,262 @@ $("chat-form").addEventListener("submit", (e) => {
   doing("正在回你的消息…");
   app.sendRoomChat(text);
 });
+
+$("chat-style-toggle")?.addEventListener("click", () => {
+  $("room-cstyle-bar")?.classList.toggle("open");
+});
+
+$("room-cstyle-pills")?.addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-st]");
+  if (!b) return;
+  const st = b.dataset.st;
+  const rem = Boolean($("room-cstyle-rem")?.checked);
+  for (const x of $("room-cstyle-pills").querySelectorAll("button")) {
+    x.classList.toggle("on", x.dataset.st === st);
+  }
+  app?.setCompanionStyle?.(st, rem);
+  showToast(`已切换本次陪伴方式：${b.textContent}${rem ? "（已记住）" : "（仅本次）"}`);
+});
+
+$("keepsake-btn")?.addEventListener("click", () => {
+  renderKeepsakesUi();
+  openSheet("keepsake-sheet");
+});
+
+$("fish-btn")?.addEventListener("click", () => {
+  renderFishDexUi();
+  openSheet("fish-sheet");
+});
+
+$("fish-go-btn")?.addEventListener("click", () => {
+  if (app?.startDesktopFishing) {
+    closeAllSheets();
+    app.startDesktopFishing();
+  } else {
+    showToast("在手机 App 里点这里就能立刻去桌面高台钓鱼啦 🎣");
+  }
+});
+
+$("fish-mode-btns")?.addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-fmode]");
+  if (!b) return;
+  const mode = b.dataset.fmode;
+  if (app?.setFishRoomMode) {
+    app.setFishRoomMode(mode);
+  } else if (roomContext.fishDex) {
+    roomContext.fishDex.roomMode = mode;
+    syncRoomFish3D();
+    renderFishDexUi();
+  }
+});
+
+function renderFishDexUi() {
+  const dex = roomContext.fishDex;
+  const grid = $("fish-grid");
+  if (!grid) return;
+  const items = dex?.items || [];
+  const discovered = dex?.discovered || 0;
+  const totalSpecies = dex?.totalSpecies || items.length || 14;
+  const totalCatches = dex?.totalCatches || 0;
+  const mode = dex?.roomMode || "tank";
+
+  if ($("fish-sheet-title")) $("fish-sheet-title").textContent = `🐟 钓鱼收集图鉴（${discovered} / ${totalSpecies}）`;
+  if ($("fish-stats-text")) $("fish-stats-text").textContent = `已收集 ${discovered} / ${totalSpecies} 种 · 共钓到 ${totalCatches} 条`;
+  for (const b of $("fish-mode-btns")?.querySelectorAll("button[data-fmode]") || []) {
+    b.classList.toggle("on", b.dataset.fmode === mode);
+  }
+
+  grid.innerHTML = "";
+  for (const f of items) {
+    const card = document.createElement("div");
+    card.className = "fish-card" + (f.caught ? "" : " locked");
+    const rarCls = `rar-${f.rarity || "common"}`;
+    card.innerHTML = `
+      <div class="fish-head">
+        <span class="fish-name">
+          <span class="fish-dot" style="background:${f.caught ? f.colorPrimary : "#bbb"};"></span>
+          <span>${f.caught ? `${f.emoji} ${f.name}` : "❓ 未知鱼种"}</span>
+        </span>
+        <span class="fish-rar ${rarCls}">${f.rarityZh || "常见"}</span>
+      </div>
+      <div class="fish-sub"></div>
+    `;
+    const sub = card.querySelector(".fish-sub");
+    if (f.caught) {
+      sub.textContent = `最大 ${Number(f.bestCm || 0).toFixed(1)}cm · 钓到 ${f.count} 次\n「${f.herQuote}」`;
+      sub.style.whiteSpace = "pre-line";
+      const acts = document.createElement("div");
+      acts.className = "fish-acts";
+      const orbBtn = document.createElement("button");
+      orbBtn.type = "button";
+      orbBtn.className = f.inOrbit ? "on" : "";
+      orbBtn.textContent = f.inOrbit ? "✨ 伴游中" : "✨ 围着她";
+      orbBtn.onclick = () => {
+        if (app?.toggleOrbitFish) app.toggleOrbitFish(f.id);
+        else {
+          f.inOrbit = !f.inOrbit;
+          roomContext.fishDex.orbitFish = items.filter((x) => x.inOrbit);
+          syncRoomFish3D();
+          renderFishDexUi();
+        }
+      };
+      const rmBtn = document.createElement("button");
+      rmBtn.type = "button";
+      rmBtn.className = f.inRoom ? "on" : "";
+      rmBtn.textContent = f.inRoom ? "🏠 在小家" : "🏠 放小家";
+      rmBtn.onclick = () => {
+        if (app?.toggleRoomFish) app.toggleRoomFish(f.id);
+        else {
+          f.inRoom = !f.inRoom;
+          roomContext.fishDex.roomFish = items.filter((x) => x.inRoom);
+          syncRoomFish3D();
+          renderFishDexUi();
+        }
+      };
+      acts.append(orbBtn, rmBtn);
+      card.append(acts);
+    } else {
+      sub.textContent = `线索：${f.hint}`;
+    }
+    grid.append(card);
+  }
+}
+
+function syncLiving3dProps() {
+  const plans = roomContext.living?.plans || [];
+  const keepsakes = roomContext.keepsakes || [];
+
+  // 1. Colored Whale Bookmark (from either keepsake placement or living plan progress!)
+  const bmKs = keepsakes.find((k) => k.kind === "bookmark");
+  const bmPlan = plans.find((p) => p.id === "whale_bookmark");
+  if (living3d.bookmark) {
+    if (bmKs) {
+      if (bmKs.placement === "stowed") {
+        living3d.bookmark.visible = false;
+      } else if (bmKs.placement === "in_book") {
+        living3d.bookmark.visible = true;
+        living3d.bookmark.position.set(1.92, 0.728, 0.60);
+        living3d.bookmark.rotation.set(0, 0.24, 0);
+      } else {
+        living3d.bookmark.visible = true;
+        living3d.bookmark.position.set(1.74, 0.715, 0.72);
+        living3d.bookmark.rotation.set(0, -0.35, 0);
+      }
+      living3d.bookmarkMat.color.set(bmKs.colorHex || "#76b8ec");
+      living3d.bookmarkRibbon.visible = true;
+    } else if (bmPlan && bmPlan.started) {
+      living3d.bookmark.visible = true;
+      living3d.bookmark.position.set(1.74, 0.715, 0.72);
+      living3d.bookmark.rotation.set(0, -0.35, 0);
+      living3d.bookmarkMat.color.set(bmPlan.stage >= 1 ? (bmPlan.colorHex || "#76b8ec") : "#f7f1e3");
+      living3d.bookmarkRibbon.visible = bmPlan.stage >= 2;
+    } else {
+      living3d.bookmark.visible = false;
+    }
+  }
+
+  // 2. Blooming Window Flower Pot (grow_flower)
+  const flPlan = plans.find((p) => p.id === "grow_flower");
+  if (living3d.flower) {
+    if (flPlan && flPlan.started) {
+      living3d.flower.group.visible = true;
+      living3d.flower.sprout.visible = flPlan.stage >= 1;
+      living3d.flower.bud.visible = flPlan.stage === 2;
+      living3d.flower.bloom.visible = flPlan.stage >= 3;
+    } else {
+      living3d.flower.group.visible = false;
+    }
+  }
+
+  // 3. Little Gift Box (prep_gift)
+  const gfPlan = plans.find((p) => p.id === "prep_gift");
+  if (living3d.giftBox) {
+    living3d.giftBox.visible = Boolean(gfPlan && gfPlan.started && gfPlan.stage >= 1);
+  }
+
+  // 4. Keepsake Frame, Chess Scroll & Focus Lamp on desk (respecting stowed placement!)
+  if (living3d.frame) {
+    living3d.frame.visible = keepsakes.some((k) => (k.kind === "project_frame" || k.kind === "first_meet") && k.placement !== "stowed");
+  }
+  if (living3d.chess) {
+    living3d.chess.visible = keepsakes.some((k) => k.kind === "chess_board" && k.placement !== "stowed");
+  }
+  if (living3d.lamp) {
+    living3d.lamp.visible = keepsakes.some((k) => k.kind === "focus_lamp" && k.placement !== "stowed");
+  }
+}
+
+function renderKeepsakesUi() {
+  const list = $("keepsake-list");
+  if (!list) return;
+  const keepsakes = roomContext.keepsakes || [];
+  list.innerHTML = "";
+  if (!keepsakes.length) {
+    list.innerHTML = `<div style="text-align:center;padding:24px 12px;color:var(--soft);font-size:13px;line-height:1.7;">
+      小屋里还没有收进纪念品。<br>给画好的鲸鱼书签取名字、赢下第一盘井字棋、一起专注一次，或完成一件惦记的事，都会在这里留下独一无二的纪念物件。
+    </div>`;
+    return;
+  }
+  for (const k of keepsakes) {
+    const card = document.createElement("div");
+    card.className = "ks-card";
+    const placeZh = k.placement === "in_book" ? "夹在书里" : (k.placement === "stowed" ? "已收进盒子" : "摆在书桌上");
+    card.innerHTML = `
+      <div class="ks-top">
+        <b></b>
+        <span style="font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(198,125,75,0.14);color:var(--who);font-weight:700;">${placeZh}</span>
+      </div>
+      <div class="ks-mem"></div>
+    `;
+    card.querySelector("b").textContent = k.title;
+    card.querySelector(".ks-mem").textContent = k.textCleared
+      ? "这件纪念品的私密文字已随关联笔记删除而永久清除，空白物件安静留在了小屋里。"
+      : (k.memoryText || "真实一起经历过的小纪念。");
+
+    const acts = document.createElement("div");
+    acts.className = "ks-acts";
+    const mkBtn = (label, active, fn) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "ks-btn" + (active ? " on" : "");
+      b.textContent = label;
+      b.onclick = fn;
+      acts.append(b);
+    };
+    mkBtn("摆在书桌上", k.placement === "desk", () => {
+      app?.setKeepsakePlacement?.(k.id, "desk");
+      k.placement = "desk";
+      syncLiving3dProps();
+      renderKeepsakesUi();
+      showToast("摆回书桌上啦 ✨");
+    });
+    if (k.kind === "bookmark") {
+      mkBtn("夹进小本子里", k.placement === "in_book", () => {
+        app?.setKeepsakePlacement?.(k.id, "in_book");
+        k.placement = "in_book";
+        syncLiving3dProps();
+        renderKeepsakesUi();
+        showToast("轻轻夹进书桌上的小本子里啦 🔖");
+      });
+    }
+    mkBtn(k.placement === "stowed" ? "已收起来（回忆不丢）" : "收进盒子里", k.placement === "stowed", () => {
+      app?.setKeepsakePlacement?.(k.id, "stowed");
+      k.placement = "stowed";
+      syncLiving3dProps();
+      renderKeepsakesUi();
+      showToast("收好啦，回忆会一直留着，随时可以再拿出来");
+    });
+    if (k.linkedNoteId && !k.textCleared) {
+      mkBtn("🗒️ 翻到当时约定", false, () => {
+        closeAllSheets();
+        openDeskBooks("notebook");
+        deskNotebook.openNoteById(k.linkedNoteId);
+      });
+    }
+    card.append(acts);
+    list.append(card);
+  }
+}
 
 // ---- Kotlin -> JS hooks ----
 
@@ -1962,7 +2553,7 @@ window.nookling = {
     if (name) {
       $("name").textContent = name;
       $("chat-title").textContent = `和 ${name} 聊聊`;
-      $("diary-title").textContent = `📖 ${name} 的陪刷手账`;
+      $("diary-title").textContent = `🗒️ ${name} 的小笔记与手账`;
       const ht = $("hero-summon-title");
       if (ht) ht.textContent = `喊${name}出来`;
     }
@@ -2014,8 +2605,21 @@ window.nookling = {
       }
       syncShopUi();
       renderDiaryUi();
+      syncLiving3dProps();
+      renderKeepsakesUi();
+      syncRoomFish3D();
+      renderFishDexUi();
+      if (data.notebook) deskNotebook.setData(data.notebook);
+      if (data.activeCompanionStyle && $("room-cstyle-pills")) {
+        for (const x of $("room-cstyle-pills").querySelectorAll("button")) {
+          x.classList.toggle("on", x.dataset.st === data.activeCompanionStyle);
+        }
+      }
       applyTimeLighting();
     } catch {}
+  },
+  onNotebookUpdated: (jsonStr) => {
+    deskNotebook.setData(jsonStr);
   },
   onShopUpdated: (ok, msg, shopJsonStr) => {
     try {
@@ -2139,9 +2743,49 @@ const loop = drawLoop((dt) => {
   for (let i = 0; i < giftSlots.length; i++) {
     if (giftSlots[i].visible) giftSlots[i].rotation.y += dt * (0.48 + i * 0.14);
   }
+  // Animate 1F Glass Aquarium kelp, bubbles & swimming 3D fish + free-floating air fish!
+  if (roomAquarium.visible) {
+    for (const k of roomAquarium.userData.kelpBlades || []) {
+      k.mesh.rotation.z = Math.sin(animClock * 1.9 + k.phase) * 0.14;
+    }
+    for (const b of roomAquarium.userData.bubbles || []) {
+      b.mesh.position.y += dt * 0.16;
+      b.mesh.position.x = b.baseX + Math.sin(animClock * 3.1 + b.phase) * 0.015;
+      if (b.mesh.position.y > 0.84) b.mesh.position.y = 0.43;
+    }
+    const fg = roomAquarium.userData.fishGroup;
+    for (const e of tankFishEntries) {
+      const a = animClock * e.speed + e.phase;
+      const na = a + Math.sign(e.speed) * 0.08;
+      const x = Math.cos(a) * e.rx;
+      const z = Math.sin(a * 1.35) * e.rz;
+      const y = e.yOff + Math.sin(animClock * 1.4 + e.phase) * e.ry * 0.55;
+      const nx = Math.cos(na) * e.rx;
+      const nz = Math.sin(na * 1.35) * e.rz;
+      const ny = e.yOff + Math.sin((animClock + 0.08) * 1.4 + e.phase) * e.ry * 0.55;
+      e.mesh.position.set(x, y, z);
+      e.mesh.lookAt(fg.localToWorld(new THREE.Vector3(nx, ny, nz)));
+      animate3DFish(e.mesh, animClock, e.phase);
+    }
+  }
+  if (floatFishEntries.length) {
+    for (const e of floatFishEntries) {
+      const a = animClock * e.speed + e.phase;
+      const na = a + Math.sign(e.speed) * 0.08;
+      const x = e.cx + Math.cos(a) * e.rx;
+      const z = e.cz + Math.sin(a) * e.rz;
+      const y = e.cy + Math.sin(animClock * 1.35 + e.phase) * e.bob;
+      const nx = e.cx + Math.cos(na) * e.rx;
+      const nz = e.cz + Math.sin(na) * e.rz;
+      const ny = e.cy + Math.sin((animClock + 0.08) * 1.35 + e.phase) * e.bob;
+      e.mesh.position.set(x, y, z);
+      e.mesh.lookAt(roomFloatFishGroup.localToWorld(new THREE.Vector3(nx, ny, nz)));
+      animate3DFish(e.mesh, animClock, e.phase);
+    }
+  }
   updateVisibility();
   renderer.render(scene, camera);
-}, () => (moving || roomContext.isMusicPlaying || performance.now() - touched < AWAKE_FOR || her?.current?.loop === THREE.LoopOnce ? FAST : SLOW));
+}, () => (moving || roomContext.isMusicPlaying || tankFishEntries.length > 0 || floatFishEntries.length > 0 || (roomContext.fishDex?.orbitFish?.length > 0) || performance.now() - touched < AWAKE_FOR || her?.current?.loop === THREE.LoopOnce ? FAST : SLOW));
 
 function placeInitialLivingScene() {
   const placeOnSeat = (seatId, label) => {
@@ -2162,6 +2806,11 @@ function placeInitialLivingScene() {
     her.root.rotation.y = towardCamera();
     her.play(her.has("sing_short") ? "sing_short" : "idle");
     doing("听着你的歌在客厅哼歌 ♪");
+    return;
+  }
+  // Room priority: resume what she is currently working on at her desk BEFORE scheduling idle wandering!
+  if (roomContext.activePlan && roomContext.activePlan.doingText) {
+    placeOnSeat("chair", roomContext.activePlan.doingText);
     return;
   }
   if (roomContext.isLateNight) {
@@ -2222,6 +2871,89 @@ if (qp.get("demoDecor") === "1") {
   roomContext.shop.coins = 128;
   syncShopUi();
 }
+if (qp.get("demoNotebook") === "1") {
+  roomContext.activePlan = { id: "whale_bookmark", title: "画鲸鱼书签", doingText: "在书桌前构思鲸鱼书签 🐋" };
+  deskNotebook.setData({
+    herName: "小窝",
+    counts: { user: 1, her: 2, together: 0 },
+    plans: [{
+      id: "whale_bookmark", emoji: "🐋", title: "画鲸鱼书签",
+      noteText: "我想画一张鲸鱼书签。尾巴要画得翘一点。",
+      detail: "在书桌前准备起稿，画好以后还可以一起给小鲸鱼取名字~",
+      inviteProposal: "等鲸鱼书签画好了，我们一起给小鲸鱼取名字吧",
+      started: true, done: false,
+    }],
+    notes: [
+      { id: 1, page: "user", text: "你想周末读完那本小说，还剩最后两章", detail: "", status: "active", source: "屋里聊天", planId: "", pendingInvite: false, whenLabel: "周末", askCount: 0, outcome: "", feeling: "", history: [{ at: Date.now() - 3600000, kind: "created", text: "记下：你想周末读完那本小说" }], createdAt: Date.now() - 3600000, updatedAt: Date.now() - 3600000 },
+      { id: 2, page: "her", text: "我想画一张鲸鱼书签。尾巴要画得翘一点。", detail: "在书桌前准备起稿，画好以后还可以一起给小鲸鱼取名字~", status: "active", source: "小屋计划", planId: "whale_bookmark", pendingInvite: false, whenLabel: "", askCount: 0, outcome: "", feeling: "", history: [{ at: Date.now() - 1800000, kind: "created", text: "记下：画鲸鱼书签" }], createdAt: Date.now() - 1800000, updatedAt: Date.now() - 1800000 },
+      { id: 3, page: "her", text: "周六一起给小鲸鱼取名字", detail: "她先记在了自己这页，等你答应后再翻到「一起约好的」", status: "active", source: "屋里聊天", planId: "", pendingInvite: true, whenLabel: "周六", askCount: 0, outcome: "", feeling: "", history: [{ at: Date.now() - 600000, kind: "created", text: "提议：周六一起给小鲸鱼取名字" }], createdAt: Date.now() - 600000, updatedAt: Date.now() - 600000 },
+    ],
+  });
+  openDeskBooks("notebook");
+}
+if (qp.get("demoLiving") === "1") {
+  roomContext.living = {
+    plans: [
+      { id: "whale_bookmark", emoji: "🐋", title: "画鲸鱼书签", started: true, stage: 2, totalStages: 4, stageTitle: "画完啦", stageSummary: "小鲸鱼书签画完晾干啦！还留着空白等你一起取名字", waitingForUser: true, done: false, supportsColor: true, color: "sky_blue", colorName: "浅蓝色", colorHex: "#76B8EC", customName: "" },
+      { id: "grow_flower", emoji: "🌷", title: "窗台养花", started: true, stage: 3, totalStages: 4, stageTitle: "开出小花啦", stageSummary: "窗台的小花盛开啦！不管多久回来它都会一直好好开着", waitingForUser: false, done: true, supportsColor: false, color: "", colorName: "", colorHex: "", customName: "" },
+      { id: "knit_scarf", emoji: "🧣", title: "织一条暖围巾", started: true, stage: 2, totalStages: 3, stageTitle: "织好戴上啦", stageSummary: "围巾织好啦！软软的围在脖子上特别暖和", waitingForUser: false, done: true, supportsColor: true, color: "caramel", colorName: "暖焦糖", colorHex: "#C97E48", customName: "" },
+      { id: "prep_gift", emoji: "🎁", title: "准备小礼物", started: true, stage: 2, totalStages: 3, stageTitle: "摆在书桌上啦", stageSummary: "小礼物准备妥当摆在书桌边啦", waitingForUser: false, done: true, supportsColor: false, color: "", colorName: "", colorHex: "", customName: "" },
+    ],
+    scarfColorHex: "#C97E48",
+  };
+  roomContext.keepsakes = [
+    { id: "ks_bm", sourceKey: "plan:whale_bookmark", kind: "bookmark", title: "鲸鱼书签「浪花」", customName: "浪花", memoryText: "画好的浅蓝色鲸鱼书签，我们一起给它取名叫「浪花」。", color: "sky_blue", colorHex: "#76B8EC", placement: "desk", textCleared: false },
+    { id: "ks_fm", sourceKey: "milestone:first_meet", kind: "first_meet", title: "💌 初遇卡片", customName: "", memoryText: "12月12日，和小窝在两层小窝里第一次见面的纪念卡。", color: "", placement: "desk", textCleared: false },
+    { id: "ks_ch", sourceKey: "milestone:first_ttt_win", kind: "chess_board", title: "⭕ 第一盘获胜的棋谱", customName: "", memoryText: "一起在手机屏幕上下的井字棋，珍藏下赢得第一盘的那张手绘棋谱。", color: "", placement: "desk", textCleared: false },
+    { id: "ks_lp", sourceKey: "milestone:first_focus", kind: "focus_lamp", title: "🏮 一起专注过的台灯", customName: "", memoryText: "一起安静专注过的暖光小台灯（已陪你专注 3 次，共 75 分钟）。", color: "", placement: "desk", textCleared: false },
+  ];
+  roomContext.activePlan = { id: "whale_bookmark", title: "画鲸鱼书签", doingText: "在书桌前忙着「画鲸鱼书签」· 画完啦" };
+  her.setAccessories(["scarf_knit:#C97E48", "beret_warm"]);
+  syncLiving3dProps();
+  renderKeepsakesUi();
+  if (qp.get("openKeepsakes") === "1") openSheet("keepsake-sheet");
+  if (qp.get("openPlans") === "1") {
+    deskNotebook.setData({
+      herName: "小窝",
+      counts: { user: 1, her: 2, together: 0 },
+      livingPlans: roomContext.living.plans,
+      shares: [
+        { id: "share_bm_color", kind: "bookmark_color", title: "🐋 鲸鱼书签挑个颜色", prompt: "我正在画鲸鱼书签呢，你觉得涂什么颜色更好看呀？", options: [{ id: "sky_blue", label: "浅蓝色", swatch: "#76B8EC" }, { id: "star_purple", label: "星空紫", swatch: "#9B7FE8" }, { id: "warm_coral", label: "暖珊瑚", swatch: "#EB8C72" }], answeredOption: "sky_blue" },
+        { id: "share_hairpiece", kind: "try_hairpiece", title: "🎀 帮我挑一款发饰试戴", prompt: "我翻出两款头饰想试试看，你觉得戴哪一个更配呀？", options: [{ id: "beret_warm", label: "🥐 暖焦糖贝雷帽" }, { id: "crown_star", label: "👑 星星小王冠" }, { id: "none", label: "先保持现在这样" }], answeredOption: "" },
+      ],
+      notes: [
+        { id: 2, page: "her", text: "浅蓝色鲸鱼书签画完啦！还留着名字等你一起取。", detail: "小鲸鱼书签画完晾干啦！（进度 3/4）", status: "active", source: "小屋计划", planId: "whale_bookmark", pendingInvite: false, whenLabel: "", askCount: 0, outcome: "", feeling: "", history: [], createdAt: Date.now() - 3600000, updatedAt: Date.now() },
+      ],
+    });
+    openDeskBooks("notebook");
+    document.querySelector(".nb-tabs button:nth-child(2)")?.click();
+  }
+}
+if (qp.get("demoFish") === "1") {
+  const sampleItems = [
+    { id: "goldfish_orange", name: "橘子小金鱼", emoji: "🐠", rarity: "common", rarityZh: "常见", bodyShape: "goldfish", colorPrimary: "#FF8C42", colorSecondary: "#FFE0B2", glowColor: "", caught: true, count: 4, bestCm: 13.4, inOrbit: true, inRoom: true, herQuote: "圆鼓鼓的像一颗会游泳的小橘子！" },
+    { id: "sakura_betta", name: "樱花飘纱斗鱼", emoji: "🌸", rarity: "uncommon", rarityZh: "稀罕", bodyShape: "goldfish", colorPrimary: "#FF9EB8", colorSecondary: "#FFF0F5", glowColor: "#FFB7CE", caught: true, count: 2, bestCm: 15.8, inOrbit: false, inRoom: true, herQuote: "尾巴像樱花花瓣一样飘起来啦~" },
+    { id: "moon_jelly", name: "深夜月光水母", emoji: "🪼", rarity: "rare", rarityZh: "珍稀", bodyShape: "jellyfish", colorPrimary: "#B49BFF", colorSecondary: "#7AE5FF", glowColor: "#C4A8FF", caught: true, count: 2, bestCm: 14.2, inOrbit: true, inRoom: true, herQuote: "软绵绵透着月光，放进屋里半空飘着超治愈🌙" },
+    { id: "cloud_whale_calf", name: "云朵小鲸苗", emoji: "🐋", rarity: "legendary", rarityZh: "传说", bodyShape: "whale_calf", colorPrimary: "#8EC8F8", colorSecondary: "#FFFFFF", glowColor: "#B8E1FF", caught: true, count: 1, bestCm: 26.8, inOrbit: true, inRoom: true, herQuote: "天哪！从高空云海里钓到一只迷你云朵小鲸鱼🐋✨" },
+    { id: "starlight_koi", name: "星河锦鲤", emoji: "🌌", rarity: "legendary", rarityZh: "传说", bodyShape: "koi", colorPrimary: "#5A4AE3", colorSecondary: "#FFD86B", glowColor: "#9D8CFF", caught: true, count: 1, bestCm: 31.2, inOrbit: false, inRoom: true, herQuote: "哇——是背上落满星星的星河锦鲤！！" },
+    { id: "note_angel", name: "音符神仙鱼", emoji: "🎵", rarity: "rare", rarityZh: "珍稀", bodyShape: "tropical", colorPrimary: "#F9D66B", colorSecondary: "#3B3146", glowColor: "#FFE082", caught: false, count: 0, bestCm: 0, inOrbit: false, inRoom: false, hint: "听歌的时候甩杆，它最容易被旋律吸引" },
+  ];
+  roomContext.fishDex = {
+    discovered: 5,
+    totalSpecies: 14,
+    totalCatches: 10,
+    roomMode: qp.get("fishMode") || "both",
+    orbitFish: sampleItems.filter((x) => x.inOrbit),
+    roomFish: sampleItems.filter((x) => x.inRoom),
+    items: sampleItems,
+  };
+  syncRoomFish3D();
+  renderFishDexUi();
+  if (qp.get("openFish") === "1") openSheet("fish-sheet");
+  if (qp.get("demoFloor") === "f1") {
+    document.querySelector('#floors button[data-mode="f1"]')?.click();
+  }
+}
 if (app?.ready) app.ready();
 await wait(60);
 placeInitialLivingScene();
@@ -2233,5 +2965,5 @@ const hint = $("hint");
 hint.classList.add("show");
 setTimeout(() => hint.classList.remove("show"), 5200);
 
-await wait(9500);
+await wait(roomContext.activePlan ? 20000 : 9500);
 if (plan === 0 && !focusActive) live();

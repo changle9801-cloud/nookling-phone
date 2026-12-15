@@ -85,6 +85,15 @@ object Brain {
             return
         }
         store.addMessage("user", displayUser, appInfo?.appName ?: "", hadScreen)
+        val userNoteSource = when {
+            screenState == "in_room" -> "屋里聊天"
+            hadScreen -> "看屏聊天"
+            else -> "悬浮聊天"
+        }
+        if (cleanText.isNotEmpty()) {
+            NotebookEngine.processUserMessage(store, cleanText, source = userNoteSource)
+            RapportStore.processUserChat(store, cleanText)
+        }
 
         pool.execute {
             try {
@@ -130,6 +139,7 @@ object Brain {
                 }
                 val reply = cleanReply(store.extractAndSaveTags(raw, source = source)).ifBlank { "嗯嗯" }
                 store.addMessage("assistant", reply, appInfo?.appName ?: "", hadScreen)
+                NotebookEngine.processAssistantReply(store, reply, source = userNoteSource)
                 main.post {
                     HerMood.heard(moodWord)
                     onResult(reply, false)
@@ -157,10 +167,20 @@ object Brain {
         val clean = userText.trim()
         if (clean.isEmpty()) return
         store.addMessage("user", clean, appInfo?.appName ?: "", false)
+        val localNoteAction = NotebookEngine.processUserMessage(store, clean, source = "气泡快聊")
+        val localHabitAction = RapportStore.processUserChat(store, clean)
 
         val conn = ApiConnections.activeChat(prefs)
         if (conn == null || !ApiConnections.hasUsableApi(prefs) || store.callsToday() >= prefs.dailyCallCap) {
+            val activeStyle = RapportStore.activeCompanionStyle(store)
             val local = when {
+                localHabitAction != null && localHabitAction.startsWith("nickname:") -> "好呀，以后就叫你「${localHabitAction.substringAfter(':')}」~"
+                localHabitAction != null && localHabitAction.endsWith(":like") -> "记好啦，以后多做给你看~"
+                localHabitAction != null && localHabitAction.endsWith(":dislike") -> "知道啦，以后少弄这个~"
+                activeStyle == RapportStore.STYLE_LISTEN -> "嗯嗯，我在认真听呢，你慢慢说"
+                activeStyle == RapportStore.STYLE_QUIET -> "好，我就安静坐在旁边陪着你"
+                activeStyle == RapportStore.STYLE_CHEER -> "摸摸你，来吹个大泡泡逗你笑~"
+                localNoteAction.isNotBlank() -> "记到小本子里啦~"
                 "泡泡" in clean -> "好呀，吹给你看"
                 "无聊" in clean -> "那我陪你发会儿呆"
                 else -> "嗯哼？我在呢"
@@ -178,13 +198,18 @@ object Brain {
                 val phoneHint = if (prefs.phoneStateAwareEnabled) PhoneState.snapshot(context).promptHint() else ""
                 val timeline = formatEventTimeline(store.recentEvents(6))
                 val physHint = if (physicalNote.isNotBlank()) "刚才$physicalNote。" else ""
+                val ownerCall = RapportStore.preferredNickname(store).ifBlank { prefs.ownerName }
                 val sys = buildString {
                     append("你是「").append(prefs.herName).append("」，人设：").append(prefs.persona).append("\n")
-                    append("你现在正浮在「").append(prefs.ownerName).append("」的手机屏幕上陪着对方，主人可以拖拽你、戳你、把你拖到边缘隐藏，也可以用头顶迷你小气泡跟你随口聊。\n")
+                    append("你现在正浮在「").append(ownerCall).append("」的手机屏幕上陪着对方，主人可以拖拽你、戳你、把你拖到边缘隐藏，也可以用头顶迷你小气泡跟你随口聊。\n")
                     if (appHint.isNotBlank()) append(appHint).append("\n")
                     if (phoneHint.isNotBlank()) append("手机实时状态：").append(phoneHint).append("。\n")
                     if (physHint.isNotBlank()) append(physHint).append("\n")
                     if (timeline.isNotBlank()) append("最近你们之间发生过的真实互动：\n").append(timeline).append("\n")
+                    val noteHint = NotebookEngine.buildPromptSection(store, clean)
+                    if (noteHint.isNotBlank()) append(noteHint)
+                    val rapportHint = RapportStore.buildPromptSection(store)
+                    if (rapportHint.isNotBlank()) append(rapportHint)
                     append(HerMood.promptLine()).append("\n")
                     append("硬性要求：只回【一句话、3到15个字】，像熟人碰一下肘的口吻，短促自然，不要句号、不要引号、不要客服反问。\n")
                     append(HerMood.TAG_RULE)
@@ -197,6 +222,7 @@ object Brain {
                     .take(24)
                     .ifBlank { "嗯哼" }
                 store.addMessage("assistant", line, appInfo?.appName ?: "", false)
+                NotebookEngine.processAssistantReply(store, line, source = "气泡快聊")
                 main.post {
                     HerMood.heard(moodWord)
                     onResult(line)
@@ -222,7 +248,7 @@ object Brain {
         val prefs = Prefs(context)
         val store = MemoryStore.get(context)
         val conn = ApiConnections.activeChat(prefs)
-        val fallback = fallbackAutonomous(prefs, screenState, appInfo, forceAct)
+        val fallback = fallbackAutonomous(prefs, store, screenState, appInfo, forceAct)
         if (conn == null || !ApiConnections.hasUsableApi(prefs) || store.callsToday() >= prefs.dailyCallCap) {
             main.post { onResult(fallback) }
             return
@@ -282,6 +308,8 @@ object Brain {
                     if (timeline.isNotBlank()) append("\n最近你们之间真实发生过的互动（你都清楚记得）：\n").append(timeline).append("\n")
                     if (mems.isNotBlank()) append("\n你记住的几件事：\n").append(mems).append("\n")
                     if (threads.isNotBlank()) append("\n之前没聊完/挂在心上的事（如果合适可以主动搭话提一句）：\n").append(threads).append("\n")
+                    val rapportHint = RapportStore.buildPromptSection(store)
+                    if (rapportHint.isNotBlank()) append(rapportHint)
                     append(HerMood.promptLine()).append("\n")
                     append("\n").append(choices).append("\n")
                     append(
@@ -648,6 +676,72 @@ object Brain {
     }
 
     /**
+     * Generates a gentle single-sentence check-in or pre-event cheer for a due Notebook entry.
+     * IMPORTANT: Does NOT record 'asked' or add to chat log here — PetService marks it shown ONLY
+     * after verifying the bubble actually displays (not blocked by DND/typing/hidden/sensitive/quiet)!
+     */
+    fun noteFollowUp(
+        context: Context,
+        due: NotebookEngine.DueNoteFollowUp,
+        appInfo: AppUsageInfo?,
+        onResult: (line: String) -> Unit,
+    ) {
+        val prefs = Prefs(context)
+        val store = MemoryStore.get(context)
+        val topic = due.note.text.trim()
+        val isCheer = due.kind == NotebookEngine.FollowUpKind.CHEER
+        val fallback = if (isCheer) {
+            "加油呀，「${topic.take(10)}」祝你顺顺利利的 ✨"
+        } else {
+            "对了，之前说的「${topic.take(10)}」怎么样啦"
+        }
+        val conn = ApiConnections.activeChat(prefs)
+        if (conn == null || !ApiConnections.hasUsableApi(prefs) || store.callsToday() >= prefs.dailyCallCap) {
+            main.post { onResult(fallback) }
+            return
+        }
+
+        pool.execute {
+            try {
+                val now = SimpleDateFormat("M月d日 EEEE HH:mm", Locale.CHINA).format(Date())
+                val phoneHint = if (prefs.phoneStateAwareEnabled) PhoneState.snapshot(context).promptHint() else ""
+                val sys = buildString {
+                    append("你是「").append(prefs.herName).append("」，人设：").append(prefs.persona).append("\n")
+                    append("现在时间：").append(now).append("\n")
+                    if (phoneHint.isNotBlank()) append("手机状态：").append(phoneHint).append("。\n")
+                    append(HerMood.promptLine()).append("\n")
+                    append("你记得小本子里关于「").append(prefs.ownerName).append("」的一件事：").append(topic)
+                    if (due.note.whenLabel.isNotBlank()) append("（时间：").append(due.note.whenLabel).append("）")
+                    append("\n")
+                    if (isCheer) {
+                        append("重要：这件事【还没开始】，你现在只是顺口给对方轻轻打个气、祝顺利。\n")
+                        append("绝对禁止提前问结果、问做完了没或问怎么样了！\n")
+                    } else {
+                        append("重要：按时间这件事差不多过去了，你轻松随口关心一句怎么样了；绝不要催促或替对方编造结果。\n")
+                    }
+                    append("硬性要求：只说【一句话、6到20个字】，自然熟人口吻，不要引号、不要句号、不要提「小笔记」「系统提醒」。\n")
+                    append(HerMood.TAG_RULE)
+                }
+                val (moodWord, raw) = HerMood.take(
+                    complete(conn, sys, listOf(Turn("user", if (isCheer) "给主人轻轻加油一句" else "随口关心一下这件事")), maxTokens = 76),
+                )
+                store.incrementCallsToday()
+                val line = cleanReply(store.extractAndSaveTags(raw, source = "主动跟进"))
+                    .replace("\n", " ")
+                    .trim(' ', '「', '」', '"', '“', '”')
+                    .take(28)
+                    .ifBlank { fallback }
+                main.post {
+                    HerMood.heard(moodWord)
+                    onResult(line)
+                }
+            } catch (_: Exception) {
+                main.post { onResult(fallback) }
+            }
+        }
+    }
+
+    /**
      * Turns a due unfinished thread memory (e.g. "明天下午要开评审会") into a warm, natural 6~20 char
      * proactive bubble check-in when she knocks on the phone glass!
      */
@@ -663,8 +757,6 @@ object Brain {
         val fallback = "对了，之前说的「${cleanTopic.take(10)}」怎么样啦"
         val conn = ApiConnections.activeChat(prefs)
         if (conn == null || !ApiConnections.hasUsableApi(prefs) || store.callsToday() >= prefs.dailyCallCap) {
-            store.addMessage("assistant", fallback, appInfo?.appName ?: "", false)
-            store.logEvent("thread_followup", "想起之前没聊完的事，敲屏问了一句：「$fallback」")
             main.post { onResult(fallback) }
             return
         }
@@ -690,14 +782,11 @@ object Brain {
                     .trim(' ', '「', '」', '"', '“', '”')
                     .take(28)
                     .ifBlank { fallback }
-                store.addMessage("assistant", line, appInfo?.appName ?: "", false)
-                store.logEvent("thread_followup", "想起「$cleanTopic」，敲屏主动问了一句：「$line」")
                 main.post {
                     HerMood.heard(moodWord)
                     onResult(line)
                 }
             } catch (_: Exception) {
-                store.addMessage("assistant", fallback, appInfo?.appName ?: "", false)
                 main.post { onResult(fallback) }
             }
         }
@@ -705,15 +794,27 @@ object Brain {
 
     private fun fallbackAutonomous(
         prefs: Prefs,
+        store: MemoryStore,
         screenState: String,
         appInfo: AppUsageInfo?,
         forceAct: Boolean,
     ): AutonomousDecision {
+        val bubblePref = RapportStore.actionPreference(store, "bubbles")
         return if (screenState == "semi_hidden") {
-            AutonomousDecision("peek_say", localPeekLine(prefs, appInfo))
+            if (bubblePref == "like" && Math.random() < 0.65) {
+                AutonomousDecision("peek_bubbles", listOf("知道你爱看，给你吹几个泡泡~", "探头吹串泡泡玩~").random())
+            } else {
+                AutonomousDecision("peek_say", localPeekLine(prefs, appInfo))
+            }
         } else {
-            val pickAct = if (forceAct) listOf("blow_bubbles", "hum", "sit_rest", "say").random()
-            else listOf("blow_bubbles", "hum", "sit_rest", "say", "quiet").random()
+            val pool = mutableListOf("hum", "sit_rest", "say")
+            if (bubblePref == "like") {
+                pool.addAll(listOf("blow_bubbles", "blow_bubbles", "blow_bubbles", "blow_bubbles"))
+            } else if (bubblePref != "dislike") {
+                pool.add("blow_bubbles")
+            }
+            if (!forceAct) pool.add("quiet")
+            val pickAct = pool.random()
             val line = when (pickAct) {
                 "blow_bubbles" -> listOf("呼——吹几个泡泡", "闲着吹泡泡玩", "看泡泡飘上去").random()
                 "hum" -> listOf("哼哼~♪", "心情不错哼首歌").random()
@@ -1003,10 +1104,13 @@ $pubMem
                     "$who：$ctx${m.text}"
                 }
                 val existing = store.listMemories(status = "active", limit = 25).joinToString("\n") { "- ${it.text}" }
+                val existingNotes = store.listNotes(limit = 25).joinToString("\n") { "- [${it.page}/${it.status}] ${it.text}" }
                 val sys = """
 你在帮「${prefs.herName}」整理最近和主人「${prefs.ownerName}」的聊天，挑出真正值得记住的事写进她的记忆本。
 已有记忆（不要重复记已经记过的事）：
 ${existing.ifBlank { "（暂无）" }}
+已有小笔记（不要重复抄写，也不要擅自把旧事升级成共同约定）：
+${existingNotes.ifBlank { "（暂无）" }}
 
 规则：
 - 只记真实聊过、以后用得上的事，宁少勿滥（0 到 4 条）。没营养的寒暄不要记。
@@ -1452,9 +1556,10 @@ ${existing.ifBlank { "（暂无）" }}
         val visits = store.recentVisits(3)
         val timeline = formatEventTimeline(store.recentEvents(8))
         val gameSummary = store.gameSummaryPromptLine()
+        val ownerCall = RapportStore.preferredNickname(store).ifBlank { prefs.ownerName }
         val dayFmt = SimpleDateFormat("M月d日", Locale.CHINA)
         return buildString {
-            append("你是「").append(prefs.herName).append("」，平时就待在「").append(prefs.ownerName).append("」身边，关系像很熟的同居朋友。\n")
+            append("你是「").append(prefs.herName).append("」，平时就待在「").append(ownerCall).append("」身边，关系像很熟的同居朋友。\n")
             append("你的人设：").append(prefs.persona).append("\n")
             append("现在时间：").append(now).append("\n")
             append("你此刻的位置与状态：").append(describeScreenState(screenState)).append("（你知道自己能被主人拖拽、戳一戳、玩看看这边/抛零食/你问我猜/默契二选一/躲猫猫/井字棋，或者拖到屏幕边缘藏起来）。\n")
@@ -1492,6 +1597,14 @@ ${existing.ifBlank { "（暂无）" }}
                 append("\n- 这次你没看到对方屏幕画面，千万不要假装看到了具体帖子或画面内容。\n")
             }
 
+            val noteSection = NotebookEngine.buildPromptSection(store, focusText)
+            if (noteSection.isNotBlank()) {
+                append(noteSection)
+            }
+            val rapportSection = RapportStore.buildPromptSection(store)
+            if (rapportSection.isNotBlank()) {
+                append(rapportSection)
+            }
             if (mems.isNotEmpty()) {
                 append("\n你现在想起来的记忆：\n")
                 for (m in mems) {

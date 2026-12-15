@@ -28,7 +28,10 @@ class PetPopupsOverlay(
     private val wm: WindowManager,
     private val onEye: () -> Unit,
     private val onChat: () -> Unit,
+    private val onQuiet: () -> Unit,
     private val onGame: () -> Unit,
+    private val onFish: () -> Unit,
+    private val onClean: () -> Unit,
     private val onBubble: () -> Unit,
     private val onHome: () -> Unit,
     private val onHide: () -> Unit,
@@ -83,22 +86,43 @@ class PetPopupsOverlay(
     // ---- Unclipped 44dp Action Orbs Bar ----
 
     @SuppressLint("ClickableViewAccessibility")
-    fun toggleActions(petRect: Rect, safeArea: Rect, eyeEnabled: Boolean) {
+    fun toggleActions(petRect: Rect, safeArea: Rect, eyeEnabled: Boolean, quietActive: Boolean = false) {
         if (actionsOpen) {
             hideActions()
         } else {
-            showActions(petRect, safeArea, eyeEnabled)
+            showActions(petRect, safeArea, eyeEnabled, quietActive)
         }
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    fun showActions(petRect: Rect, safeArea: Rect, eyeEnabled: Boolean) {
+    fun showActions(petRect: Rect, safeArea: Rect, eyeEnabled: Boolean, quietActive: Boolean = false) {
         hideSpeech()
         hideActions()
 
-        val orbSize = dp(42)
-        val gap = dp(6)
-        val pad = dp(6)
+        data class OrbSpec(val emoji: String, val accent: Int, val onClick: () -> Unit)
+        val specs = buildList {
+            if (eyeEnabled) add(OrbSpec("👁️", 1, onEye))
+            add(OrbSpec("💬", 0, onChat))
+            add(OrbSpec(if (quietActive) "📖" else "🤫", if (quietActive) 4 else 0, onQuiet))
+            add(OrbSpec("🎮", 2, onGame))
+            add(OrbSpec("🎣", 5, onFish))
+            add(OrbSpec("🧹", 3, onClean))
+            add(OrbSpec("🫧", 0, onBubble))
+            add(OrbSpec("🏠", 0, onHome))
+            add(OrbSpec("✕", 0, onHide))
+        }
+
+        val orbSize = when {
+            specs.size >= 8 -> dp(36)
+            specs.size >= 7 -> dp(39)
+            else -> dp(42)
+        }
+        val gap = when {
+            specs.size >= 8 -> dp(4)
+            specs.size >= 7 -> dp(5)
+            else -> dp(6)
+        }
+        val pad = dp(5)
 
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -114,26 +138,23 @@ class PetPopupsOverlay(
             }
         }
 
-        data class OrbSpec(val emoji: String, val accent: Int, val onClick: () -> Unit)
-        val specs = buildList {
-            if (eyeEnabled) add(OrbSpec("👁️", 1, onEye))
-            add(OrbSpec("💬", 0, onChat))
-            add(OrbSpec("🎮", 2, onGame))
-            add(OrbSpec("🫧", 0, onBubble))
-            add(OrbSpec("🏠", 0, onHome))
-            add(OrbSpec("✕", 0, onHide))
-        }
-
         specs.forEachIndexed { idx, spec ->
             val tv = TextView(context).apply {
                 text = spec.emoji
-                textSize = 18.5f
+                textSize = when {
+                    specs.size >= 8 -> 16.5f
+                    specs.size >= 7 -> 17.5f
+                    else -> 18.5f
+                }
                 gravity = Gravity.CENTER
                 setTextColor(Color.parseColor("#352B22"))
                 elevation = dp(5).toFloat()
                 background = when (spec.accent) {
                     1 -> circleBg(Color.parseColor("#FFF4E4"), Color.parseColor("#C67D4B"), 2)
                     2 -> circleBg(Color.parseColor("#F5F0FF"), Color.parseColor("#8A6CE0"), 2)
+                    3 -> circleBg(Color.parseColor("#E9FBF5"), Color.parseColor("#3EB892"), 2)
+                    4 -> circleBg(Color.parseColor("#E6F6EE"), Color.parseColor("#4C9A76"), 2)
+                    5 -> circleBg(Color.parseColor("#E8F6FF"), Color.parseColor("#3B93C6"), 2)
                     else -> circleBg(Color.parseColor("#FCFFFBF4"), Color.parseColor("#3D60442A"), 1)
                 }
                 layoutParams = LinearLayout.LayoutParams(orbSize, orbSize).apply {

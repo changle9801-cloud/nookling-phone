@@ -33,14 +33,21 @@ export const ACCESSORY_SLOTS = {
   boba_tea: "hand",
   wand_star: "hand",
   umbrella_pastel: "hand",
+  scarf_knit: "neck",
 };
+
+export function accessoryBaseId(rawId = "") {
+  const s = String(rawId || "").trim();
+  const idx = s.indexOf(":");
+  return idx >= 0 ? s.slice(0, idx) : s;
+}
 
 export function resolveAccessoriesParam(raw = "") {
   const str = typeof raw === "string" && raw !== ""
     ? raw
     : (new URLSearchParams(window.location.search).get("acc") || "");
   if (!str) return [];
-  return str.split(",").map((s) => s.trim()).filter((s) => Boolean(ACCESSORY_SLOTS[s]));
+  return str.split(",").map((s) => s.trim()).filter((s) => Boolean(ACCESSORY_SLOTS[accessoryBaseId(s)]));
 }
 
 function makeMat(hex, opts = {}, style = "figurine") {
@@ -551,9 +558,835 @@ function buildUmbrella(style) {
   return g;
 }
 
+/** Temporary 3D Magic Sweeping Broom summoned during the 🧹 Background Clean animation! */
+export function buildMagicBroom(style = "figurine") {
+  const g = new THREE.Group();
+  g.position.set(0.055, 0.03, 0.11);
+
+  const wood = makeMat("#a96b3b", { roughness: 0.56, metalness: 0.05 }, style);
+  const straw = makeMat("#f2c96b", { roughness: 0.78, metalness: 0.02 }, style);
+  const strawTip = makeMat("#d99c38", { roughness: 0.82, metalness: 0.02 }, style);
+  const ribbon = makeMat("#45cfa6", { roughness: 0.34, metalness: 0.10, emissive: "#1a8a68", emissiveIntensity: 0.25 }, style);
+  const gold = makeMat("#ffe072", { roughness: 0.20, metalness: 0.78, emissive: "#b88212", emissiveIntensity: 0.42 }, style);
+
+  // Wooden broomstick extending up above hand and down toward feet
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.015, 0.88, 10), wood);
+  pole.position.y = 0.02;
+  g.add(pole);
+
+  // Glowing little golden star cap on top of the handle
+  const sGeo = new THREE.ExtrudeGeometry(starShape(0.044, 0.020, 5), {
+    depth: 0.012, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 2,
+  });
+  sGeo.center();
+  const finial = new THREE.Mesh(sGeo, gold);
+  finial.position.y = 0.475;
+  g.add(finial);
+
+  // Mint-teal ribbon band & cute bow binding the broom bristles
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.036, 0.052, 14), ribbon);
+  band.position.y = -0.35;
+  g.add(band);
+
+  for (const s of [-1, 1]) {
+    const loop = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.0085, 8, 14), ribbon);
+    loop.position.set(s * 0.030, -0.345, 0.028);
+    loop.rotation.y = s * 0.4;
+    g.add(loop);
+  }
+
+  // Fluffy golden wheat-straw broom head fanning out downward
+  const brush = new THREE.Mesh(new THREE.ConeGeometry(0.118, 0.25, 16), straw);
+  brush.position.y = -0.475;
+  g.add(brush);
+
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.108, 0.018, 8, 18), strawTip);
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = -0.585;
+  g.add(rim);
+
+  // Orbiting stardust gems around the broom head!
+  const orb = new THREE.Group();
+  orb.position.y = -0.45;
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    const sp = new THREE.Mesh(new THREE.OctahedronGeometry(0.019, 0), i % 2 === 0 ? gold : ribbon);
+    sp.position.set(Math.cos(a) * 0.165, Math.sin(a * 2) * 0.04, Math.sin(a) * 0.165);
+    orb.add(sp);
+  }
+  g.add(orb);
+
+  g.userData.orbit = orb;
+  g.userData.keepUpright = true;
+  g.userData.uprightEuler = new THREE.Euler(-0.22, 0, -0.28);
+  return g;
+}
+
+/**
+ * Procedural 3D props for the 6 Quiet Companion scenes (mounted in character root space while seated!).
+ * Compact footprint keeps every prop crisp & 100% unclipped inside the floating pet window across all characters.
+ */
+export function buildQuietSceneProp(sceneId, style = "figurine") {
+  const g = new THREE.Group();
+  g.name = `QuietProp_${sceneId}`;
+
+  if (sceneId === "reading") {
+    // Open terracotta hardcover storybook facing HER eyes (-Z) and tilted gently upward so she reads the pages
+    // while the viewer sees the cozy embossed hardcover, gold spine trim, top open page edges & turning page!
+    const book = new THREE.Group();
+    book.position.set(0, 0.62, 0.28);
+    book.rotation.order = "YXZ";
+    book.rotation.set(-0.62, Math.PI, 0);
+
+    const coverMat = makeMat("#c67d4b", { roughness: 0.45 }, style);
+    const coverTrimMat = makeMat("#a86336", { roughness: 0.52 }, style);
+    const goldMat = makeMat("#e8be62", { roughness: 0.25, metalness: 0.45 }, style);
+    const pageMat = makeMat("#fff8eb", { roughness: 0.78 }, style);
+    const inkMat = makeMat("#7a6250", { roughness: 0.85 }, style);
+    const ribbonMat = makeMat("#d95b5b", { roughness: 0.5 }, style);
+
+    // Spine facing outward with decorative gold bookbinding bands
+    const spine = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.245, 0.022), coverTrimMat);
+    book.add(spine);
+    for (const sy of [-0.075, 0.075]) {
+      const spineTrim = new THREE.Mesh(new THREE.BoxGeometry(0.039, 0.018, 0.025), goldMat);
+      spineTrim.position.y = sy;
+      book.add(spineTrim);
+    }
+
+    // Left & right open covers + thick cream page blocks (pages on +Z_local = facing HER!)
+    for (const side of [-1, 1]) {
+      const wing = new THREE.Group();
+      wing.position.x = side * 0.014;
+      wing.rotation.y = side * -0.36;
+
+      const cover = new THREE.Mesh(new THREE.BoxGeometry(0.195, 0.248, 0.012), coverMat);
+      cover.position.set(side * 0.097, 0, -0.008);
+      wing.add(cover);
+
+      // Subtle gold corner/border inlay on outer cover (visible from viewer side!)
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.195, 0.003), goldMat);
+      frame.position.set(side * 0.097, 0, -0.0145);
+      wing.add(frame);
+      const innerPanel = new THREE.Mesh(new THREE.BoxGeometry(0.128, 0.178, 0.004), coverMat);
+      innerPanel.position.set(side * 0.097, 0, -0.015);
+      wing.add(innerPanel);
+      if (side === 1) {
+        // Tiny golden star emblem on the front cover
+        const emblem = new THREE.Mesh(new THREE.OctahedronGeometry(0.022, 0), goldMat);
+        emblem.scale.set(1, 1, 0.35);
+        emblem.position.set(side * 0.097, 0.015, -0.018);
+        wing.add(emblem);
+      }
+
+      const pages = new THREE.Mesh(new THREE.BoxGeometry(0.180, 0.230, 0.022), pageMat);
+      pages.position.set(side * 0.093, 0, 0.008);
+      wing.add(pages);
+
+      // Tiny printed text lines on the open spread facing her
+      for (let r = 0; r < 4; r++) {
+        const line = new THREE.Mesh(new THREE.BoxGeometry(0.125 - (r === 3 ? 0.04 : 0), 0.009, 0.002), inkMat);
+        line.position.set(side * 0.093, 0.068 - r * 0.042, 0.020);
+        wing.add(line);
+      }
+      book.add(wing);
+    }
+
+    // Animated page-turning leaf hinged at the spine, sweeping cleanly across her open spread!
+    const turnPivot = new THREE.Group();
+    turnPivot.position.set(0, 0, 0.019);
+    const turnLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.174, 0.224, 0.004), pageMat);
+    turnLeaf.position.set(0.089, 0, 0);
+    turnPivot.add(turnLeaf);
+    book.add(turnPivot);
+
+    // Hanging crimson bookmark ribbon peeking from the bottom spine
+    const ribbon = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.095, 0.004), ribbonMat);
+    ribbon.position.set(0.005, -0.145, -0.006);
+    ribbon.rotation.z = 0.08;
+    book.add(ribbon);
+
+    g.add(book);
+    g.userData.bookGrp = book;
+    g.userData.bookBaseY = book.position.y;
+    g.userData.turnPivot = turnPivot;
+    return g;
+  }
+
+  if (sceneId === "work_desk") {
+    // Cozy miniature warm-oak lap/study desk + open mini laptop + glowing brass lamp + tiny cocoa mug!
+    const woodMat = makeMat("#c8935c", { roughness: 0.56 }, style);
+    const woodDark = makeMat("#9c6b3f", { roughness: 0.62 }, style);
+    const silverMat = makeMat("#e6e2dc", { roughness: 0.28, metalness: 0.42 }, style);
+    const screenMat = makeMat("#d8f0ff", {
+      roughness: 0.22,
+      emissive: "#8ecaff",
+      emissiveIntensity: 0.68,
+    }, style);
+    const brassMat = makeMat("#e0b865", { roughness: 0.28, metalness: 0.52 }, style);
+    const shadeMat = makeMat("#fff0cf", {
+      roughness: 0.45,
+      emissive: "#ffc978",
+      emissiveIntensity: 0.78,
+    }, style);
+    const mugMat = makeMat("#e88a78", { roughness: 0.36 }, style);
+    const cocoaMat = makeMat("#613b27", { roughness: 0.4 }, style);
+
+    const deskY = 0.52;
+    const deskZ = 0.30;
+    const top = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.032, 0.30), woodMat);
+    top.position.set(0, deskY, deskZ);
+    g.add(top);
+
+    const apron = new THREE.Mesh(new THREE.BoxGeometry(0.60, 0.036, 0.24), woodDark);
+    apron.position.set(0, deskY - 0.028, deskZ);
+    g.add(apron);
+
+    // 4 cute rounded wooden legs resting cleanly at y = 0.01
+    for (const sx of [-0.28, 0.28]) {
+      for (const sz of [-0.10, 0.10]) {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.014, deskY - 0.02, 10), woodDark);
+        leg.position.set(sx, (deskY - 0.02) * 0.5 + 0.01, deskZ + sz);
+        g.add(leg);
+      }
+    }
+
+    // Miniature open laptop centered at x = 0.00 to match quiet_work's exact parallel keybed contact!
+    const lap = new THREE.Group();
+    lap.position.set(0.0, deskY + 0.020, deskZ + 0.005);
+    const lapBase = new THREE.Mesh(new THREE.BoxGeometry(0.245, 0.012, 0.16), silverMat);
+    lap.add(lapBase);
+    const keyPad = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.004, 0.095), makeMat("#b9b4ad", { roughness: 0.6 }, style));
+    keyPad.position.set(0, 0.007, 0.012);
+    lap.add(keyPad);
+    // Open lid angled toward her
+    const lid = new THREE.Group();
+    lid.position.set(0, 0.006, 0.075);
+    lid.rotation.x = 0.34; // leans slightly away so she faces the screen
+    const lidShell = new THREE.Mesh(new THREE.BoxGeometry(0.245, 0.155, 0.010), silverMat);
+    lidShell.position.set(0, 0.078, 0);
+    lid.add(lidShell);
+    const scr = new THREE.Mesh(new THREE.BoxGeometry(0.218, 0.130, 0.004), screenMat);
+    scr.position.set(0, 0.078, -0.0055);
+    lid.add(scr);
+    lap.add(lid);
+    g.add(lap);
+
+    // Miniature warm glowing study desk lamp on right edge
+    const lamp = new THREE.Group();
+    lamp.position.set(0.255, deskY + 0.016, deskZ - 0.015);
+    const lBase = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.052, 0.016, 14), brassMat);
+    lBase.position.y = 0.008;
+    lamp.add(lBase);
+    const lStem = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.165, 10), brassMat);
+    lStem.position.set(0.012, 0.092, 0);
+    lStem.rotation.z = 0.14;
+    lamp.add(lStem);
+    const lShade = new THREE.Mesh(new THREE.ConeGeometry(0.056, 0.072, 14), shadeMat);
+    lShade.position.set(-0.012, 0.172, 0);
+    lShade.rotation.z = 0.36;
+    lamp.add(lShade);
+    g.add(lamp);
+
+    // Cute tiny cocoa mug on left edge
+    const mug = new THREE.Group();
+    mug.position.set(-0.255, deskY + 0.016, deskZ - 0.01);
+    const mugBody = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.026, 0.058, 12), mugMat);
+    mugBody.position.y = 0.029;
+    mug.add(mugBody);
+    const mugTop = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.006, 12), cocoaMat);
+    mugTop.position.y = 0.056;
+    mug.add(mugTop);
+    const handle = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.005, 8, 12), mugMat);
+    handle.position.set(-0.030, 0.030, 0);
+    mug.add(handle);
+    g.add(mug);
+
+    g.userData.glowMat = shadeMat;
+    g.userData.screenMat = screenMat;
+    return g;
+  }
+
+  if (sceneId === "night_nap") {
+    // Plump soft pastel peach-cream抱枕 plush pillow hugged warmly in front of her!
+    const pillow = new THREE.Group();
+    pillow.position.set(0, 0.58, 0.22);
+
+    const bodyMat = makeMat("#ffe7d9", { roughness: 0.84 }, style);
+    const trimMat = makeMat("#f5b7a5", { roughness: 0.72 }, style);
+    const starMat = makeMat("#ffe27a", { roughness: 0.35, emissive: "#ffd25a", emissiveIntensity: 0.45 }, style);
+
+    const cushion = new THREE.Mesh(new THREE.SphereGeometry(0.21, 18, 14), bodyMat);
+    cushion.scale.set(1.10, 0.90, 0.58);
+    pillow.add(cushion);
+
+    // 4 cute rounded plush corner ears/tassels on the pillow
+    for (const sx of [-1, 1]) {
+      for (const sy of [-1, 1]) {
+        const ear = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 8), trimMat);
+        ear.position.set(sx * 0.195, sy * 0.142, 0.01);
+        pillow.add(ear);
+      }
+    }
+
+    // Little golden crescent/star badge stitched on the front of the pillow
+    const badge = new THREE.Mesh(new THREE.OctahedronGeometry(0.034, 0), starMat);
+    badge.scale.set(1.0, 1.0, 0.42);
+    badge.position.set(0, 0.01, 0.124);
+    pillow.add(badge);
+
+    g.add(pillow);
+    g.userData.breathGrp = pillow;
+    g.userData.breathBaseY = pillow.position.y;
+    g.userData.glowMat = starMat;
+    return g;
+  }
+
+  if (sceneId === "music_swing") {
+    // Cozy pastel retro mini speaker beside her seated knee with pulsing pastel woofer + glowing LED!
+    const spk = new THREE.Group();
+    spk.position.set(-0.34, 0.13, 0.16);
+    spk.rotation.y = 0.28;
+
+    const shellMat = makeMat("#ffcdb8", { roughness: 0.44 }, style);
+    const faceMat = makeMat("#fff6ec", { roughness: 0.55 }, style);
+    const ringMat = makeMat("#e07c58", { roughness: 0.36 }, style);
+    const ledMat = makeMat("#7ee6c4", { roughness: 0.2, emissive: "#55dba8", emissiveIntensity: 0.85 }, style);
+
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 0.12), shellMat);
+    spk.add(box);
+    const face = new THREE.Mesh(new THREE.BoxGeometry(0.155, 0.135, 0.01), faceMat);
+    face.position.z = 0.058;
+    spk.add(face);
+    const woofer = new THREE.Mesh(new THREE.TorusGeometry(0.042, 0.011, 10, 18), ringMat);
+    woofer.position.set(-0.018, -0.008, 0.066);
+    spk.add(woofer);
+    const led = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 8), ledMat);
+    led.position.set(0.052, 0.044, 0.066);
+    spk.add(led);
+
+    g.add(spk);
+    g.userData.pulseMesh = woofer;
+    g.userData.glowMat = ledMat;
+    return g;
+  }
+
+  if (sceneId === "watch_video") {
+    // Cozy pastel floor cushion + adorable red-and-cream striped miniature popcorn tub beside her!
+    const matMat = makeMat("#f3e4d0", { roughness: 0.85 }, style);
+    const matTrim = makeMat("#e4b38b", { roughness: 0.78 }, style);
+    const tubMat = makeMat("#e4695a", { roughness: 0.46 }, style);
+    const stripeMat = makeMat("#fff7ea", { roughness: 0.52 }, style);
+    const cornMat = makeMat("#ffe38f", { roughness: 0.65 }, style);
+
+    const cushion = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.32, 0.055, 18), matMat);
+    cushion.position.set(0, 0.032, 0.02);
+    g.add(cushion);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.305, 0.014, 8, 22), matTrim);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.set(0, 0.056, 0.02);
+    g.add(rim);
+
+    // Miniature popcorn bucket beside her right knee
+    const bucket = new THREE.Group();
+    bucket.position.set(0.32, 0.145, 0.24);
+    bucket.rotation.y = -0.22;
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.054, 0.155, 12), tubMat);
+    bucket.add(cup);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      const st = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.152, 0.012), stripeMat);
+      st.position.set(Math.sin(a) * 0.061, 0, Math.cos(a) * 0.061);
+      st.rotation.y = a;
+      bucket.add(st);
+    }
+    // Fluffy golden popcorn heap on top
+    const offs = [[0, 0.095, 0], [0.035, 0.084, 0.025], [-0.035, 0.086, 0.02], [0.02, 0.085, -0.032], [-0.025, 0.082, -0.028]];
+    for (const [px, py, pz] of offs) {
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.031, 8, 8), cornMat);
+      puff.position.set(px, py, pz);
+      bucket.add(puff);
+    }
+    g.add(bucket);
+    return g;
+  }
+
+  if (sceneId === "daydream") {
+    // Soft serene daydream cloud-puffs & tiny warm star floating quietly beside her!
+    const cloudMat = makeMat("#fffaf2", { roughness: 0.72, transparent: true, opacity: 0.90 }, style);
+    const starMat = makeMat("#ffd970", { roughness: 0.25, emissive: "#ffcb4c", emissiveIntensity: 0.55 }, style);
+    const matMat = makeMat("#e9f2ea", { roughness: 0.85 }, style);
+
+    const seatPad = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.30, 0.048, 18), matMat);
+    seatPad.position.set(0, 0.028, 0.01);
+    g.add(seatPad);
+
+    const cloud = new THREE.Group();
+    cloud.position.set(0.32, 0.94, 0.06);
+    const puffs = [[0, 0, 0, 0.072], [-0.062, -0.014, 0.008, 0.054], [0.064, -0.012, 0.006, 0.056], [0.016, 0.034, -0.004, 0.050]];
+    for (const [x, y, z, r] of puffs) {
+      const p = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), cloudMat);
+      p.position.set(x, y, z);
+      cloud.add(p);
+    }
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), cloudMat);
+    dot.position.set(-0.085, -0.095, 0.02);
+    cloud.add(dot);
+    const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.024, 0), starMat);
+    star.position.set(0.095, 0.058, 0.03);
+    cloud.add(star);
+    g.add(cloud);
+
+    g.userData.cloudGrp = cloud;
+    g.userData.cloudBaseY = cloud.position.y;
+    g.userData.glowMat = starMat;
+    return g;
+  }
+
+  return null;
+}
+
+/** Module 06 · Wearable 3D hand-knitted scarf around her neck (unlocked when her knit_scarf plan finishes!). */
+function buildKnittedScarf(colorHex = "#f4e7d2", style = "figurine") {
+  const g = new THREE.Group();
+  const baseCol = new THREE.Color(colorHex || "#f4e7d2");
+  const stripeCol = baseCol.clone().lerp(new THREE.Color("#ffffff"), 0.48);
+  const fringeCol = baseCol.clone().lerp(new THREE.Color("#5a3b20"), 0.28);
+
+  const yarnMat = makeMat(baseCol.getStyle(), { roughness: 0.88, metalness: 0.02 }, style);
+  const stripeMat = makeMat(stripeCol.getStyle(), { roughness: 0.85, metalness: 0.02 }, style);
+  const fringeMat = makeMat(fringeCol.getStyle(), { roughness: 0.90, metalness: 0.02 }, style);
+
+  // Cozy chunky knit ring wrapping visibly outside cardigan collar/hairline
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.044, 14, 28), yarnMat);
+  collar.rotation.x = Math.PI / 2;
+  collar.position.set(0, -0.015, 0.025);
+  collar.scale.set(1.08, 1.04, 0.88);
+  g.add(collar);
+
+  // Ribbed knit stripe accents around front collar
+  for (let i = 0; i < 7; i++) {
+    const a = -0.35 + (i / 6) * (Math.PI + 0.7);
+    const rib = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.008, 8, 14), stripeMat);
+    rib.position.set(Math.cos(a) * 0.165, -0.015, 0.025 + Math.sin(a) * 0.155);
+    rib.rotation.y = -a;
+    g.add(rib);
+  }
+
+  // Soft knot resting at front-left collar
+  const knot = new THREE.Mesh(new THREE.SphereGeometry(0.050, 12, 10), yarnMat);
+  knot.scale.set(1.15, 0.85, 0.90);
+  knot.position.set(0.072, -0.042, 0.172);
+  g.add(knot);
+
+  // Front draped tail hanging warmly over her left chest, well clear of outfit meshes
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.23, 0.030), yarnMat);
+  tail.position.set(0.082, -0.165, 0.185);
+  tail.rotation.set(-0.22, 0.18, 0.10);
+  g.add(tail);
+
+  const tailStripe1 = new THREE.Mesh(new THREE.BoxGeometry(0.091, 0.026, 0.033), stripeMat);
+  tailStripe1.position.set(0.087, -0.215, 0.197);
+  tailStripe1.rotation.set(-0.22, 0.18, 0.10);
+  g.add(tailStripe1);
+
+  const tailStripe2 = new THREE.Mesh(new THREE.BoxGeometry(0.091, 0.020, 0.033), stripeMat);
+  tailStripe2.position.set(0.091, -0.255, 0.206);
+  tailStripe2.rotation.set(-0.22, 0.18, 0.10);
+  g.add(tailStripe2);
+
+  // Cute tiny tassels at bottom of scarf tail
+  for (let i = -1; i <= 1; i++) {
+    const tas = new THREE.Mesh(new THREE.CylinderGeometry(0.0065, 0.0045, 0.048, 6), fringeMat);
+    tas.position.set(0.092 + i * 0.026, -0.295, 0.215);
+    tas.rotation.z = 0.10;
+    g.add(tas);
+  }
+  return g;
+}
+
+/** Module 09 · Soft quilted pastel lap blanket tucked gently over her knees while napping! */
+export function buildNapBlanket(style = "figurine") {
+  const g = new THREE.Group();
+  const fabricMat = makeMat("#f7c8b8", { roughness: 0.90, metalness: 0.01, doubleSide: true }, style);
+  const stripeMat = makeMat("#fff3e6", { roughness: 0.88, metalness: 0.01 }, style);
+  const starMat = makeMat("#ffd86e", { roughness: 0.45, emissive: "#e8a432", emissiveIntensity: 0.24 }, style);
+
+  // Cozy softly-curved lap drape hugging seated thighs/knees (tucked cleanly underneath her hug pillow!)
+  const drape = new THREE.Mesh(
+    new THREE.SphereGeometry(0.27, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.54),
+    fabricMat,
+  );
+  drape.scale.set(1.04, 0.72, 1.12);
+  drape.position.set(0, 0.08, 0.13);
+  g.add(drape);
+
+  // Soft folded cream quilt rim lying flat horizontally around the top blanket tuck
+  const fold = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.022, 10, 24, Math.PI * 1.15), stripeMat);
+  fold.rotation.set(Math.PI / 2 + 0.16, 0, -0.08);
+  fold.position.set(0, 0.225, 0.13);
+  g.add(fold);
+
+  // Decorative quilted cream band across blanket middle
+  const band = new THREE.Mesh(new THREE.TorusGeometry(0.268, 0.014, 8, 24, Math.PI * 0.96), stripeMat);
+  band.rotation.set(Math.PI / 2 - 0.10, 0, 0.02);
+  band.position.set(0, 0.15, 0.13);
+  g.add(band);
+
+  // Cute embroidered stars on the pastel blanket
+  for (const [x, y, z] of [[-0.12, 0.20, 0.36], [0.11, 0.19, 0.37], [0.0, 0.13, 0.42]]) {
+    const sp = new THREE.Mesh(new THREE.OctahedronGeometry(0.019, 0), starMat);
+    sp.position.set(x, y, z);
+    g.add(sp);
+  }
+  return g;
+}
+
+/**
+ * Cozy bamboo-wood chibi 3D fishing rod calibrated to Codex's exact RightHand grip metrics:
+ *  - Origin = grip point in hand
+ *  - Extends along local +Y: butt at -0.114 m, tip at +0.736 m (total 0.850 m!)
+ *  - Oriented per frame in character-root space from Codex's exact (pitch, lean) curves!
+ */
+export function buildFishingRod(style = "figurine") {
+  const g = new THREE.Group();
+  const corkMat = makeMat("#d8a46c", { roughness: 0.82, metalness: 0.02 }, style);
+  const woodMat = makeMat("#b5733b", { roughness: 0.56, metalness: 0.05 }, style);
+  const tipMat = makeMat("#e8bf7c", { roughness: 0.46, metalness: 0.08 }, style);
+  const brassMat = makeMat("#f0c96e", { roughness: 0.24, metalness: 0.78 }, style);
+  const tealMat = makeMat("#3eb89a", { roughness: 0.34, metalness: 0.25 }, style);
+  const wrapMat = makeMat("#e56d54", { roughness: 0.48 }, style);
+
+  const rod = new THREE.Group();
+
+  // Cork grip: -0.114 m .. +0.06 m around grip origin (0)
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.017, 0.174, 10), corkMat);
+  grip.position.y = -0.027;
+  rod.add(grip);
+
+  const buttCap = new THREE.Mesh(new THREE.SphereGeometry(0.018, 10, 8), brassMat);
+  buttCap.position.y = -0.114;
+  rod.add(buttCap);
+
+  // Reel seat & cute mint-gold spinning reel at +0.085 m (where LeftHand rests during fish_reel!)
+  const reelSeat = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.038, 10), brassMat);
+  reelSeat.position.y = 0.085;
+  rod.add(reelSeat);
+
+  const reelDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.028, 14), tealMat);
+  reelDrum.rotation.z = Math.PI / 2;
+  reelDrum.position.set(0, 0.095, -0.042);
+  rod.add(reelDrum);
+
+  const reelCore = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.034, 12), brassMat);
+  reelCore.rotation.z = Math.PI / 2;
+  reelCore.position.set(0, 0.095, -0.042);
+  rod.add(reelCore);
+
+  // Slender tapered fishing shaft from +0.06 m to +0.736 m (+0.850 m total length!)
+  const shaftLower = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.013, 0.38, 8), woodMat);
+  shaftLower.position.y = 0.25;
+  rod.add(shaftLower);
+
+  const shaftUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0085, 0.30, 8), tipMat);
+  shaftUpper.position.y = 0.586;
+  rod.add(shaftUpper);
+
+  // Decorative coral wrap accents + miniature line guides
+  for (const gy of [0.24, 0.44, 0.62]) {
+    const wrap = new THREE.Mesh(new THREE.TorusGeometry(0.010, 0.003, 6, 12), wrapMat);
+    wrap.position.y = gy;
+    wrap.rotation.x = Math.PI / 2;
+    rod.add(wrap);
+    const guide = new THREE.Mesh(new THREE.TorusGeometry(0.009, 0.0024, 6, 12), brassMat);
+    guide.position.set(0, gy, -0.012);
+    rod.add(guide);
+  }
+
+  // Tiny coral tip bead + live world-space tipMarker at exact +0.736 m!
+  const tipCap = new THREE.Mesh(new THREE.SphereGeometry(0.012, 10, 8), wrapMat);
+  tipCap.position.y = 0.736;
+  rod.add(tipCap);
+
+  const tipMarker = new THREE.Object3D();
+  tipMarker.position.set(0, 0.742, 0);
+  rod.add(tipMarker);
+
+  g.add(rod);
+  g.userData.rodPivot = rod;
+  g.userData.tipMarker = tipMarker;
+  return g;
+}
+
+/**
+ * High-craft procedural 3D Fish builder supporting all 8 charming silhouettes:
+ *  "goldfish" | "tropical" | "koi" | "jellyfish" | "whale_calf" | "puffer" | "eel" | "dragon"
+ * Faces +Z (nose at +Z, tail at -Z) so orbiters & aquarium swimmers steer cleanly with lookAt!
+ */
+export function build3DFishMesh(spec = {}, style = "figurine", scale = 1.0) {
+  const g = new THREE.Group();
+  const shape = spec.bodyShape || "goldfish";
+  const c1 = spec.colorPrimary || "#ff8c42";
+  const c2 = spec.colorSecondary || "#ffe0b2";
+  const glow = spec.glowColor || "";
+
+  const bodyMat = makeMat(c1, {
+    roughness: 0.34,
+    metalness: 0.06,
+    emissive: glow || undefined,
+    emissiveIntensity: glow ? 0.38 : 0,
+  }, style);
+  const finMat = makeMat(c2, {
+    roughness: 0.30,
+    transparent: true,
+    opacity: 0.86,
+    doubleSide: true,
+    emissive: glow || undefined,
+    emissiveIntensity: glow ? 0.28 : 0,
+  }, style);
+  const eyeWhite = makeMat("#ffffff", { roughness: 0.2 }, style);
+  const eyePupil = makeMat("#1d1a26", { roughness: 0.15 }, style);
+
+  const addEyes = (ex, ey, ez, r = 0.016) => {
+    for (const s of [-1, 1]) {
+      const ew = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), eyeWhite);
+      ew.position.set(s * ex, ey, ez);
+      const ep = new THREE.Mesh(new THREE.SphereGeometry(r * 0.65, 8, 8), eyePupil);
+      ep.position.set(s * (ex + r * 0.38), ey + r * 0.08, ez + r * 0.42);
+      g.add(ew, ep);
+    }
+  };
+
+  if (shape === "jellyfish") {
+    const bellMat = makeMat(c1, {
+      roughness: 0.22, transparent: true, opacity: 0.78, doubleSide: true,
+      emissive: glow || c1, emissiveIntensity: 0.45,
+    }, style);
+    const bell = new THREE.Mesh(new THREE.SphereGeometry(0.085, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), bellMat);
+    bell.scale.set(1.0, 0.86, 1.0);
+    bell.position.y = 0.025;
+    g.add(bell);
+    const frill = new THREE.Mesh(new THREE.TorusGeometry(0.074, 0.012, 8, 20), finMat);
+    frill.rotation.x = Math.PI / 2;
+    frill.position.y = 0.005;
+    g.add(frill);
+    const tentPivot = new THREE.Group();
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const t = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.0025, 0.12, 6), finMat);
+      t.position.set(Math.cos(a) * 0.042, -0.055, Math.sin(a) * 0.042);
+      tentPivot.add(t);
+    }
+    g.add(tentPivot);
+    addEyes(0.032, 0.036, 0.064, 0.012);
+    g.userData.jellyBell = bell;
+    g.userData.tailPivot = tentPivot;
+    g.userData.isJelly = true;
+    g.scale.setScalar(scale);
+    return g;
+  }
+
+  // Body + Side Fins + Wagging Tail Pivot for swimming fish
+  let sx = 0.056, sy = 0.070, sz = 0.105;
+  if (shape === "puffer") { sx = 0.082; sy = 0.082; sz = 0.088; }
+  else if (shape === "tropical") { sx = 0.038; sy = 0.084; sz = 0.095; }
+  else if (shape === "koi" || shape === "dragon") { sx = 0.046; sy = 0.054; sz = 0.145; }
+  else if (shape === "eel") { sx = 0.036; sy = 0.040; sz = 0.165; }
+  else if (shape === "whale_calf") { sx = 0.074; sy = 0.068; sz = 0.125; }
+
+  const body = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), bodyMat);
+  body.scale.set(sx, sy, sz);
+  g.add(body);
+
+  // Cute accent stripe / belly patch
+  if (shape === "whale_calf" || shape === "puffer") {
+    const belly = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), finMat);
+    belly.scale.set(sx * 0.88, sy * 0.62, sz * 0.86);
+    belly.position.set(0, -sy * 0.34, sz * 0.05);
+    g.add(belly);
+  } else if (shape === "koi" || shape === "tropical" || shape === "dragon") {
+    const band = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), finMat);
+    band.scale.set(sx * 1.04, sy * 0.94, sz * 0.34);
+    band.position.set(0, 0.004, sz * 0.16);
+    g.add(band);
+  }
+
+  // Dorsal fin
+  if (shape !== "whale_calf" && shape !== "puffer") {
+    const dorsal = new THREE.Mesh(new THREE.ConeGeometry(sy * 0.42, sz * 0.72, 4), finMat);
+    dorsal.rotation.x = -Math.PI * 0.32;
+    dorsal.scale.set(0.28, 1, 1);
+    dorsal.position.set(0, sy * 0.92, -sz * 0.06);
+    g.add(dorsal);
+  }
+
+  // Side pectoral fins (flutter while swimming)
+  const finL = new THREE.Mesh(new THREE.ConeGeometry(sy * 0.34, sx * 1.25, 4), finMat);
+  finL.rotation.set(0.2, 0.3, -Math.PI * 0.44);
+  finL.scale.set(0.32, 1, 1);
+  finL.position.set(sx * 0.92, -sy * 0.12, sz * 0.15);
+  const finR = finL.clone();
+  finR.rotation.set(0.2, -0.3, Math.PI * 0.44);
+  finR.position.x = -sx * 0.92;
+  g.add(finL, finR);
+
+  // Wagging tail group (whale_calf wags horizontally with flukes up/down; fish wag side-to-side!)
+  const tailPivot = new THREE.Group();
+  tailPivot.position.set(0, 0, -sz * 0.88);
+  if (shape === "whale_calf") {
+    const fluke = new THREE.Mesh(new THREE.BoxGeometry(sx * 1.55, 0.014, sz * 0.56), finMat);
+    fluke.position.set(0, 0.012, -sz * 0.24);
+    fluke.rotation.x = 0.28; // cute upturned whale tail!
+    tailPivot.add(fluke);
+  } else {
+    const tailH = shape === "goldfish" ? sy * 1.65 : sy * 1.28;
+    const tailLen = shape === "goldfish" || shape === "dragon" ? sz * 0.92 : sz * 0.62;
+    const tTop = new THREE.Mesh(new THREE.ConeGeometry(tailH * 0.38, tailLen, 4), finMat);
+    tTop.rotation.x = Math.PI * 0.44;
+    tTop.scale.set(0.26, 1, 1);
+    tTop.position.set(0, tailH * 0.14, -tailLen * 0.42);
+    const tBot = new THREE.Mesh(new THREE.ConeGeometry(tailH * 0.34, tailLen * 0.9, 4), finMat);
+    tBot.rotation.x = Math.PI * 0.58;
+    tBot.scale.set(0.26, 1, 1);
+    tBot.position.set(0, -tailH * 0.14, -tailLen * 0.40);
+    tailPivot.add(tTop, tBot);
+  }
+  g.add(tailPivot);
+
+  addEyes(sx * 0.72, sy * 0.22, sz * 0.52, Math.max(0.011, sy * 0.22));
+  g.userData.tailPivot = tailPivot;
+  g.userData.finL = finL;
+  g.userData.finR = finR;
+  g.userData.isWhale = shape === "whale_calf";
+  g.scale.setScalar(scale);
+  return g;
+}
+
+/** Smooth continuous swimming animation for 3D fish (tail wag, fin flutter, jellyfish pulse). */
+export function animate3DFish(fishNode, elapsed, phase = 0) {
+  if (!fishNode || !fishNode.visible) return;
+  const ud = fishNode.userData;
+  const t = elapsed * 6.2 + phase;
+  if (ud.isJelly && ud.jellyBell) {
+    const p = Math.sin(elapsed * 2.8 + phase);
+    ud.jellyBell.scale.set(1 + p * 0.10, 0.86 - p * 0.10, 1 + p * 0.10);
+    if (ud.tailPivot) ud.tailPivot.rotation.z = Math.sin(elapsed * 2.2 + phase) * 0.16;
+    return;
+  }
+  if (ud.tailPivot) {
+    if (ud.isWhale) ud.tailPivot.rotation.x = Math.sin(t * 0.75) * 0.34;
+    else ud.tailPivot.rotation.y = Math.sin(t) * 0.42;
+  }
+  if (ud.finL && ud.finR) {
+    const fl = Math.sin(t * 1.15) * 0.22;
+    ud.finL.rotation.z = -Math.PI * 0.44 + fl;
+    ud.finR.rotation.z = Math.PI * 0.44 - fl;
+  }
+}
+
+/** Module Fishing · Crystal-clear 1F 3D Glass Aquarium for the Two-Story Room! */
+export function buildRoomAquarium() {
+  const g = new THREE.Group();
+  const W = 0.86, H = 0.52, D = 0.46;
+
+  const woodMat = new THREE.MeshStandardMaterial({ color: "#b67c4e", roughness: 0.62 });
+  const sandMat = new THREE.MeshStandardMaterial({ color: "#f1dfc0", roughness: 0.92 });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: "#bceeff",
+    transparent: true,
+    opacity: 0.24,
+    roughness: 0.08,
+    metalness: 0.08,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const waterMat = new THREE.MeshStandardMaterial({
+    color: "#6ad3f5",
+    transparent: true,
+    opacity: 0.18,
+    roughness: 0.14,
+    emissive: "#2f9fd6",
+    emissiveIntensity: 0.16,
+    depthWrite: false,
+  });
+  const kelpMat = new THREE.MeshStandardMaterial({ color: "#4da86b", roughness: 0.68 });
+  const rockMat = new THREE.MeshStandardMaterial({ color: "#a59b8e", roughness: 0.85 });
+  const coralMat = new THREE.MeshStandardMaterial({ color: "#f28e7b", roughness: 0.58 });
+  const bubbleMat = new THREE.MeshStandardMaterial({
+    color: "#ffffff", transparent: true, opacity: 0.58, roughness: 0.08,
+  });
+
+  // Sturdy wooden stand & cabinet base
+  const stand = new THREE.Mesh(new THREE.BoxGeometry(W + 0.06, 0.38, D + 0.06), woodMat);
+  stand.position.y = 0.19;
+  stand.castShadow = true;
+  stand.receiveShadow = true;
+  g.add(stand);
+
+  // Soft sand bed inside tank bottom
+  const sand = new THREE.Mesh(new THREE.BoxGeometry(W - 0.04, 0.045, D - 0.04), sandMat);
+  sand.position.y = 0.405;
+  g.add(sand);
+
+  // Warm pebbles + swaying green kelp + mini coral
+  const rock1 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.065, 0), rockMat);
+  rock1.scale.set(1.2, 0.65, 0.9);
+  rock1.position.set(-0.22, 0.44, -0.08);
+  const coral = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.11, 6), coralMat);
+  coral.position.set(0.24, 0.47, -0.07);
+  g.add(rock1, coral);
+
+  const kelpBlades = [];
+  for (const [kx, kz, kh] of [[-0.29, 0.06, 0.24], [-0.24, 0.09, 0.19], [0.27, 0.08, 0.22]]) {
+    const kb = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.014, kh, 6), kelpMat);
+    kb.position.set(kx, 0.42 + kh * 0.5, kz);
+    g.add(kb);
+    kelpBlades.push({ mesh: kb, baseX: kx, phase: kx * 11 });
+  }
+
+  // Translucent water volume + outer glass enclosure + trim frame
+  const water = new THREE.Mesh(new THREE.BoxGeometry(W - 0.03, H - 0.07, D - 0.03), waterMat);
+  water.position.y = 0.38 + (H - 0.05) * 0.5;
+  g.add(water);
+
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), glassMat);
+  glass.position.y = 0.38 + H * 0.5;
+  g.add(glass);
+
+  const topRim = new THREE.Mesh(new THREE.BoxGeometry(W + 0.03, 0.024, D + 0.03), woodMat);
+  topRim.position.y = 0.38 + H + 0.012;
+  g.add(topRim);
+
+  // Rising micro air-bubbles inside aquarium
+  const bubbles = [];
+  for (let i = 0; i < 6; i++) {
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.012 + (i % 2) * 0.005, 8, 8), bubbleMat);
+    const bx = -0.26 + (i / 5) * 0.52;
+    const bz = (i % 2 === 0 ? -0.08 : 0.06);
+    b.position.set(bx, 0.44 + (i * 0.07), bz);
+    g.add(b);
+    bubbles.push({ mesh: b, baseX: bx, phase: i * 1.1 });
+  }
+
+  // Dedicated child container for swimming 3D fish inside tank bounds
+  const fishGroup = new THREE.Group();
+  fishGroup.position.set(0, 0.38 + H * 0.52, 0);
+  g.add(fishGroup);
+
+  g.userData.hitbox = glass;
+  g.userData.standHitbox = stand;
+  g.userData.fishGroup = fishGroup;
+  g.userData.tankBounds = { rx: W * 0.34, ry: H * 0.25, rz: D * 0.28 };
+  g.userData.kelpBlades = kelpBlades;
+  g.userData.bubbles = bubbles;
+  return g;
+}
+
 export function buildAccessoryMesh(id, modelId = "her_v2", style = "figurine") {
   const fit = HEAD_FIT[modelId] || HEAD_FIT.her_v2;
-  switch (id) {
+  const baseId = accessoryBaseId(id);
+  const arg = id.includes(":") ? id.slice(id.indexOf(":") + 1) : "";
+  switch (baseId) {
     case "glasses_round": return buildRoundGlasses(fit, style);
     case "sunglasses_cool": return buildSunglasses(fit, style);
     case "headphones_cat": return buildCatHeadphones(fit, style);
@@ -563,6 +1396,7 @@ export function buildAccessoryMesh(id, modelId = "her_v2", style = "figurine") {
     case "boba_tea": return buildBobaTea(style);
     case "wand_star": return buildMagicWand(style);
     case "umbrella_pastel": return buildUmbrella(style);
+    case "scarf_knit": return buildKnittedScarf(arg || "#f4e7d2", style);
     default: return null;
   }
 }
@@ -606,6 +1440,36 @@ export function animateAccessories(activeNodes, dt, elapsed, charRoot = null) {
     }
     if (ud.glowMat) {
       ud.glowMat.emissiveIntensity = 0.68 + Math.sin(elapsed * 3.2) * 0.24;
+    }
+    if (ud.bookGrp) {
+      ud.bookGrp.position.y = ud.bookBaseY + Math.sin(elapsed * 1.45) * 0.008;
+    }
+    if (ud.turnPivot) {
+      // Sync single-direction page sweep directly to quiet_read's F102..F130 (3.40s..4.33s / 4.60s) right-hand flip!
+      const tClip = typeof ud.clipTime === "number" && ud.clipTime >= 0 ? ud.clipTime : (elapsed % 4.6);
+      if (tClip >= 3.45 && tClip <= 4.32) {
+        const u = (tClip - 3.45) / (4.32 - 3.45);
+        const ease = u * u * (3 - 2 * u);
+        ud.turnPivot.visible = true;
+        ud.turnPivot.rotation.y = -0.36 - ease * 2.42;
+      } else {
+        ud.turnPivot.visible = false;
+        ud.turnPivot.rotation.y = -0.36;
+      }
+    }
+    if (ud.breathGrp) {
+      const b = Math.sin(elapsed * 1.35);
+      ud.breathGrp.position.y = ud.breathBaseY + b * 0.014;
+      const sc = 1 + b * 0.028;
+      ud.breathGrp.scale.set(sc, 1 - b * 0.015, sc);
+    }
+    if (ud.cloudGrp) {
+      ud.cloudGrp.position.y = ud.cloudBaseY + Math.sin(elapsed * 1.2) * 0.022;
+      ud.cloudGrp.rotation.z = Math.sin(elapsed * 0.8) * 0.04;
+    }
+    if (ud.pulseMesh) {
+      const p = 1 + Math.pow(Math.max(0, Math.sin(elapsed * 4.8)), 2) * 0.14;
+      ud.pulseMesh.scale.setScalar(p);
     }
     if (ud.keepUpright && node.parent) {
       // Align hand props cleanly upright relative to the character's facing yaw so cups don't spill,

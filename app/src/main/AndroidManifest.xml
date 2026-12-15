@@ -18,6 +18,8 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Subtle tactile haptic feedback on glass knock, landing, bubble pop & edge knock (optional, toggleable) -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Safe background process cleanup when owner taps her 🧹 broom orb (never touches herself or system apps) -->
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
     <!-- Optional, granted once over adb: lets the app switch its own screen-eye accessibility service
          back on after MagicOS force-stops it (PermissionRestore). Not grantable from the phone UI. -->
     <uses-permission

@@ -81,11 +81,11 @@
       padding: 6px 9px; border-radius: 999px; font-weight: 600;
     }
     .floors button.on { background: var(--who); color: #fff; }
-    .mini-tools { display: flex; gap: 5px; }
+    .mini-tools { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; max-width: 236px; }
     .mini-tools button {
       border: 1px solid var(--border); background: var(--paper); color: var(--ink);
-      border-radius: 999px; padding: 4px 9px; font: 11.5px/1.2 system-ui, sans-serif; font-weight: 600;
-      box-shadow: 0 2px 8px rgba(40, 26, 12, 0.07);
+      border-radius: 999px; padding: 4px 7px; font: 11px/1.2 system-ui, sans-serif; font-weight: 600;
+      box-shadow: 0 2px 8px rgba(40, 26, 12, 0.07); white-space: nowrap;
     }
 
     /* Live Focus Timer floating pill */
@@ -241,6 +241,15 @@
     .diary-card-head small { font-size: 11px; color: var(--soft); }
     .diary-card p { margin: 2px 0 0; font-size: 13px; line-height: 1.55; white-space: pre-wrap; }
     .hl-list { font-size: 12px; color: var(--soft); line-height: 1.55; padding: 0 2px; }
+    .desk-tabs {
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; padding: 4px;
+      background: var(--card); border: 1px solid var(--border); border-radius: 13px;
+    }
+    .desk-tabs button {
+      border: 0; background: transparent; color: var(--soft); padding: 7px 6px; border-radius: 9px;
+      font: 12.5px/1.1 system-ui, sans-serif; font-weight: 700; cursor: pointer;
+    }
+    .desk-tabs button.on { background: var(--who); color: #fff; }
 
     /* Focus presets, Lock toggle & Trophy stats */
     .focus-lock-card {
@@ -359,6 +368,68 @@
       font: 14px system-ui, sans-serif; font-weight: 600;
     }
     .chat-bar button:disabled { opacity: 0.5; }
+    .ks-card {
+      background: #fffdf8; border: 1px solid var(--border); border-radius: 15px; padding: 11px 12px;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    body.night .ks-card { background: rgba(255,255,255,0.08); }
+    .ks-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .ks-top b { font-size: 14px; }
+    .ks-mem { font-size: 12.5px; color: var(--soft); line-height: 1.5; }
+    .ks-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+    .ks-btn {
+      border: 1px solid var(--border); background: rgba(96,68,42,0.06); color: var(--ink);
+      border-radius: 9px; padding: 6px 9px; font: 12px/1.1 system-ui, sans-serif; font-weight: 600; cursor: pointer;
+    }
+    .ks-btn.on { background: var(--who); border-color: transparent; color: #fff; }
+    .cstyle-bar {
+      display: none; flex-direction: column; gap: 6px; padding: 8px 10px;
+      border-top: 1px solid var(--border); background: rgba(255,248,236,0.92);
+    }
+    body.night .cstyle-bar { background: rgba(52,42,34,0.85); }
+    .cstyle-bar.open { display: flex; }
+    .cstyle-top { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: var(--soft); }
+    .cstyle-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+    .cstyle-pill {
+      border: 1px solid var(--border); background: #fff; color: var(--ink);
+      border-radius: 999px; padding: 5px 10px; font: 12px/1.1 system-ui, sans-serif; font-weight: 600; cursor: pointer;
+    }
+    .cstyle-pill.on { background: var(--who); border-color: transparent; color: #fff; }
+    .fish-top-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      background: linear-gradient(135deg, rgba(226,246,255,0.92), rgba(255,248,236,0.95));
+      border: 1px solid rgba(74,158,208,0.28); border-radius: 14px; padding: 10px 12px;
+    }
+    body.night .fish-top-bar { background: rgba(42,62,82,0.72); border-color: rgba(126,204,242,0.34); }
+    .fish-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+    .fish-modes button {
+      border: 1px solid var(--border); background: #fff; color: var(--soft); border-radius: 10px;
+      padding: 7px 4px; font: 11.5px/1.1 system-ui, sans-serif; font-weight: 700; cursor: pointer;
+    }
+    body.night .fish-modes button { background: rgba(255,255,255,0.08); color: #d8cfc4; }
+    .fish-modes button.on { background: #3b93c6; border-color: transparent; color: #fff; }
+    .fish-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .fish-card {
+      background: #fffdf8; border: 1px solid var(--border); border-radius: 14px; padding: 9px 10px;
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    body.night .fish-card { background: rgba(255,255,255,0.08); }
+    .fish-card.locked { opacity: 0.62; border-style: dashed; }
+    .fish-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+    .fish-name { font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 4px; }
+    .fish-dot { width: 10px; height: 10px; border-radius: 999px; display: inline-block; flex: 0 0 auto; }
+    .fish-rar { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 999px; }
+    .rar-common { background: rgba(120,110,96,0.12); color: #6e6256; }
+    .rar-uncommon { background: rgba(74,158,118,0.15); color: #2b7a56; }
+    .rar-rare { background: rgba(64,136,220,0.16); color: #296ab5; }
+    .rar-legendary { background: rgba(224,152,44,0.20); color: #a66210; }
+    .fish-sub { font-size: 11px; color: var(--soft); line-height: 1.4; }
+    .fish-acts { display: flex; gap: 4px; margin-top: 2px; }
+    .fish-acts button {
+      flex: 1; border: 1px solid var(--border); background: rgba(96,68,42,0.06); color: var(--ink);
+      border-radius: 8px; padding: 5px 4px; font: 11px/1 system-ui, sans-serif; font-weight: 600; cursor: pointer;
+    }
+    .fish-acts button.on { background: #3b93c6; border-color: transparent; color: #fff; }
   </style>
   <script type="importmap">{"imports": {"three": "./vendor/three.module.min.js"}}</script>
 </head>
@@ -385,6 +456,8 @@
       </div>
       <div class="mini-tools">
         <button type="button" id="wardrobe-btn">🎀 穿搭</button>
+        <button type="button" id="fish-btn">🐟 鱼鉴</button>
+        <button type="button" id="keepsake-btn">🔖 纪念</button>
         <button type="button" id="memory-btn">📝 记忆</button>
         <button type="button" id="visit-btn">🎁 串门</button>
         <button type="button" id="settings">⚙️</button>
@@ -397,7 +470,7 @@
     <button type="button" id="focus-stop-btn">提前结束</button>
   </div>
 
-  <div id="hint">点书桌翻手账 · 点床让她午休 · 点地板溜达 · 单指拖动旋转小家</div>
+  <div id="hint">点书桌翻小笔记与手账 · 点床让她午休 · 点地板溜达 · 单指拖动旋转小家</div>
   <div id="toast"></div>
   <div id="wait">正在搭两层小盒子…</div>
 
@@ -418,19 +491,26 @@
     </div>
   </section>
 
-  <!-- 2. Daily Companion Diary Journal -->
+  <!-- 2. Desk Books: Her Little Notebook + Daily Companion Diary Journal -->
   <section id="diary-sheet" class="sheet" aria-hidden="true">
     <div class="sheet-head">
-      <strong id="diary-title">📖 书桌上的陪刷手账</strong>
+      <strong id="diary-title">🗒️ 书桌上的小笔记与手账</strong>
       <button type="button" class="close-btn" data-close="diary-sheet">收起</button>
     </div>
     <div class="sheet-body">
-      <div class="diary-write-row">
-        <span>根据今天一起刷手机、玩小游戏和聊天记录，让她手写一篇今日手账</span>
-        <button type="button" class="diary-write-btn" id="diary-write-btn">✨ 写今天</button>
+      <div class="desk-tabs" id="desk-tabs">
+        <button type="button" class="on" data-tab="notebook">🗒️ 她的小笔记</button>
+        <button type="button" data-tab="diary">📖 陪刷手账</button>
       </div>
-      <div id="diary-highlights" class="hl-list"></div>
-      <div id="diary-list" style="display:flex;flex-direction:column;gap:8px;"></div>
+      <div id="desk-pane-notebook"></div>
+      <div id="desk-pane-diary" style="display:none;flex-direction:column;gap:9px;">
+        <div class="diary-write-row">
+          <span>根据今天一起刷手机、玩小游戏和聊天记录，让她手写一篇今日手账</span>
+          <button type="button" class="diary-write-btn" id="diary-write-btn">✨ 写今天</button>
+        </div>
+        <div id="diary-highlights" class="hl-list"></div>
+        <div id="diary-list" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
     </div>
   </section>
 
@@ -488,6 +568,38 @@
     <div class="sheet-body" id="gift-list"></div>
   </section>
 
+  <!-- 5c. Fishing Collection FishDex & Home Aquarium Controls -->
+  <section id="fish-sheet" class="sheet" aria-hidden="true">
+    <div class="sheet-head">
+      <strong id="fish-sheet-title">🐟 钓鱼收集图鉴（0 / 14）</strong>
+      <button type="button" class="close-btn" data-close="fish-sheet">收起</button>
+    </div>
+    <div class="sheet-body" id="fish-body">
+      <div class="fish-top-bar">
+        <div style="font-size:12px;line-height:1.45;">
+          <b id="fish-stats-text">已收集 0 / 14 种 · 共钓到 0 条</b><br>
+          <span style="color:var(--soft);">钓到的鱼可设 1~3 条围着她游，也可放进两层小家</span>
+        </div>
+        <button type="button" class="diary-write-btn" id="fish-go-btn" style="background:#3b93c6;">🎣 去高台钓鱼</button>
+      </div>
+      <div class="fish-modes" id="fish-mode-btns">
+        <button type="button" data-fmode="tank" class="on">🐠 1楼玻璃鱼缸</button>
+        <button type="button" data-fmode="float">✨ 屋里半空游</button>
+        <button type="button" data-fmode="both">🌊 鱼缸+半空</button>
+      </div>
+      <div class="fish-grid" id="fish-grid"></div>
+    </div>
+  </section>
+
+  <!-- 5b. Room Keepsakes Box (Module 08: separate from shop themes/decor!) -->
+  <section id="keepsake-sheet" class="sheet" aria-hidden="true">
+    <div class="sheet-head">
+      <strong>🔖 小屋里的纪念品（换主题不丢）</strong>
+      <button type="button" class="close-btn" data-close="keepsake-sheet">收起</button>
+    </div>
+    <div class="sheet-body" id="keepsake-list"></div>
+  </section>
+
   <!-- 6. In-House Chat & Persisted History Drawer -->
   <section id="chat-drawer" class="sheet" aria-hidden="true">
     <div class="sheet-head">
@@ -496,6 +608,7 @@
         <span class="chat-count-pill" id="chat-count-pill">0 条</span>
       </div>
       <div class="chat-head-acts">
+        <button type="button" class="chat-ico-btn" id="chat-style-toggle" title="陪伴方式">💗</button>
         <button type="button" class="chat-ico-btn" id="chat-search-toggle">🔍</button>
         <button type="button" class="chat-ico-btn" id="chat-clear-btn">🗑️</button>
         <button type="button" class="close-btn" data-close="chat-drawer">收起</button>
@@ -506,6 +619,21 @@
       <button type="button" class="chat-ico-btn" id="chat-search-clear">清除</button>
     </div>
     <div id="chat-log"></div>
+    <div class="cstyle-bar" id="room-cstyle-bar">
+      <div class="cstyle-top">
+        <span>现在想让我怎么陪你？（可跳过）</span>
+        <label style="display:flex;align-items:center;gap:4px;cursor:pointer;">
+          <input type="checkbox" id="room-cstyle-rem" style="accent-color:var(--who);"> 记住下次
+        </label>
+      </div>
+      <div class="cstyle-pills" id="room-cstyle-pills">
+        <button type="button" class="cstyle-pill" data-st="accompany">🤗 陪陪我</button>
+        <button type="button" class="cstyle-pill" data-st="listen">👂 听我说说</button>
+        <button type="button" class="cstyle-pill" data-st="cheer">🎉 逗我开心</button>
+        <button type="button" class="cstyle-pill" data-st="quiet">🤫 安静待着</button>
+        <button type="button" class="cstyle-pill" data-st="advise">💡 帮我想办法</button>
+      </div>
+    </div>
     <form class="chat-bar" id="chat-form">
       <input id="chat-input" type="text" placeholder="和她说句话…" autocomplete="off">
       <button type="submit" id="chat-send">发送</button>

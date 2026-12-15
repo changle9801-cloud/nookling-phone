@@ -20,6 +20,10 @@
 
 在 [Releases](https://github.com/changle9801-cloud/nookling-phone/releases) 下载最新的 APK，直接安装即可（需要 Android 8.0 及以上）。
 
+## 开发计划
+
+[桌宠陪伴开发清单](docs/companion-roadmap.md) 记录了她的小笔记、自己的生活、你们的默契与共同回忆等后续计划，按批次列出待办和验收场景。
+
 ## 代码结构
 
 | 文件 | 做什么 |

@@ -6,8 +6,9 @@ import * as THREE from "three";
 import { GLTFLoader } from "./vendor/GLTFLoader.js";
 import { RENDER_STYLES, resolveRenderStyle, getStyleMeta, applyCharacterStyle } from "./shaders.js";
 import {
-  HEAD_FIT, ACCESSORY_SLOTS, resolveAccessoriesParam,
-  buildAccessoryMesh, disposeGroup, animateAccessories,
+  HEAD_FIT, ACCESSORY_SLOTS, accessoryBaseId, resolveAccessoriesParam,
+  buildAccessoryMesh, buildMagicBroom, buildNapBlanket, buildQuietSceneProp,
+  buildFishingRod, build3DFishMesh, animate3DFish, disposeGroup, animateAccessories,
 } from "./accessories.js";
 
 export { RENDER_STYLES, resolveRenderStyle, getStyleMeta, resolveAccessoriesParam };
@@ -293,6 +294,8 @@ export const ACTIONS = [
   // Brand-new Codex Q-version core loops & expressive reactions (override old generic Mixamo clips!)
   "models/her/v2/chibi_core.glb",
   "models/her/v2/chibi_expr.glb",
+  "models/her/v2/quiet_companion.glb",
+  "models/her/v2/fishing.glb",
 ];
 
 // Short pieces cut out of the long clips (name: [clip, from s, to s]). A 12–18 s clip played whole as a reaction
@@ -332,6 +335,8 @@ const LOOPABLE_CLIPS = new Set([
   "idle", "walk", "sit", "crouch_idle",
   "cling_drag", "cling_drag_l", "edge_peek", "edge_peek_r",
   "slide", "slide_l", "island_hang",
+  "quiet_read", "quiet_daydream", "quiet_music", "quiet_watch", "quiet_work", "quiet_nap",
+  "fish_idle", "fish_reel",
 ]);
 
 const loader = new GLTFLoader();
@@ -372,15 +377,29 @@ function fillFingerTracks(tracks, restQ) {
   const byName = new Map(tracks.map((t) => [t.name, t]));
   const out = [...tracks];
   const qa = new THREE.Quaternion(), qr = new THREE.Quaternion(), qd = new THREE.Quaternion();
+  const c = new THREE.Quaternion(), cInv = new THREE.Quaternion();
   const derive = (srcName, dstName, srcBone, dstBone) => {
     const src = byName.get(srcName);
-    const rs = restQ.get(srcBone), rd = restQ.get(dstBone);
-    if (!src || !rs || !rd || byName.has(dstName)) return;
+    const rsEntry = restQ.get(srcBone), rdEntry = restQ.get(dstBone);
+    if (!src || !rsEntry || !rdEntry || byName.has(dstName)) return;
+    const rs = rsEntry.local || rsEntry;
+    const rd = rdEntry.local || rdEntry;
+    const ws = rsEntry.world;
+    const wd = rdEntry.world;
+    // Basis-conjugate into destination bone's rest frame (C = W_dst^-1 * W_src) so fingers with different
+    // bone-roll angles (e.g. RightRing +70° / RightPinky +92° vs RightIndex) curl cleanly toward the palm
+    // instead of twisting sideways!
+    const useBasis = Boolean(ws && wd);
+    if (useBasis) {
+      c.copy(wd).invert().multiply(ws).normalize();
+      cInv.copy(c).invert();
+    }
     const v = new Float32Array(src.values.length);
     const rsInv = rs.clone().invert();
     for (let i = 0; i < v.length; i += 4) {
       qa.fromArray(src.values, i);
       qd.copy(rsInv).multiply(qa); // local delta of the source finger from its rest
+      if (useBasis) qd.premultiply(c).multiply(cInv);
       qr.copy(rd).multiply(qd).normalize();
       qr.toArray(v, i);
     }
@@ -631,6 +650,23 @@ export class Her {
     this._setupAccessoryMounts();
     this._accessoryNodes = new Map();
     this._handPropsVisible = true;
+    this._cleanBroom = null;
+    this._cleanBroomActive = false;
+    this._napBlanket = null;
+    this._napBlanketVisible = false;
+    this._quietScene = "";
+    this._quietProp = null;
+    this._quietPropScene = "";
+    this._quietPropGroup = new THREE.Group();
+    this._quietPropGroup.name = "NooklingQuietProps";
+    this.root.add(this._quietPropGroup);
+    this._fishingRod = null;
+    this._fishingPhase = "";
+    this._caughtFish = null;
+    this._orbitFishGroup = new THREE.Group();
+    this._orbitFishGroup.name = "NooklingOrbitFish";
+    this.root.add(this._orbitFishGroup);
+    this._orbitFishEntries = [];
     this._musicNotesGroup = new THREE.Group();
     this._musicNotesGroup.name = "NooklingMusicNotes";
     this.root.add(this._musicNotesGroup);
@@ -641,12 +677,16 @@ export class Her {
     this.mixer = new THREE.AnimationMixer(body);
     this.actions = {};
     const fitted = {};
-    // Rest rotations of full finger chains (only bodies that have Middle/Ring/Pinky bones get derived tracks)
+    // Rest local & world rotations of full finger chains (only bodies that have Middle/Ring/Pinky bones get derived tracks)
+    body.updateMatrixWorld(true);
     let fingerRest = null;
     body.traverse((o) => {
       if (o.isBone && /Hand(Index|Middle|Ring|Pinky|Thumb)\d$/.test(o.name)) {
         if (!fingerRest) fingerRest = new Map();
-        fingerRest.set(o.name, o.quaternion.clone());
+        fingerRest.set(o.name, {
+          local: o.quaternion.clone(),
+          world: o.getWorldQuaternion(new THREE.Quaternion()),
+        });
       }
     });
     if (fingerRest && ![...fingerRest.keys()].some((n) => /HandMiddle1$/.test(n))) fingerRest = null;
@@ -692,6 +732,10 @@ export class Her {
       skateAmt: 0, // 0..1 ice-skating glide pose blend
       skatePhase: 0, // gentle buoyant skate rhythm phase
       musicGroove: 0, // 0..1 rhythmic whole-body beat dance + floating 3D musical notes
+      broomSweep: 0, // 0..1 energetic left-right magic broom sweeping animation
+      quietScene: "", // "" | "reading" | "daydream" | "music_swing" | "watch_video" | "work_desk" | "night_nap"
+      glassInteract: "", // "" | "palm_press" | "high_five" | "hold_hand" | "lean" | "gaze"
+      glassPulse: 0, // 0..1 palm contact warmth pulse
       tailSpeed: 1.0, // optional mood/activity multiplier for articulated cat tail
       tailAmp: 1.0,
       moveX: 0, // -1..+1 horizontal movement / wind inertia for flowing hair
@@ -705,6 +749,9 @@ export class Her {
       tiltBalance: 0, tiltWall: 0,
       skateDir: 0, skateAmt: 0,
       musicGroove: 0,
+      broomSweep: 0,
+      quietBlend: 0,
+      glassBlend: 0,
     };
     this._applied = new Map();
   }
@@ -712,6 +759,8 @@ export class Her {
   _setupAccessoryMounts() {
     this.headMount = null;
     this.handMount = null;
+    this.rightHandMount = null;
+    this.neckMount = null;
     this.root.updateMatrixWorld(true);
     const fit = HEAD_FIT[this.modelId] || HEAD_FIT.her_v2;
     if (this.headBone) {
@@ -723,6 +772,19 @@ export class Her {
       this.headMount.name = "NooklingHeadMount";
       local.decompose(this.headMount.position, this.headMount.quaternion, this.headMount.scale);
       this.headBone.add(this.headMount);
+    }
+    const neckAnchor = this.bones.neck || this.bones.spine2 || this.headBone;
+    if (neckAnchor) {
+      const wp = new THREE.Vector3();
+      neckAnchor.getWorldPosition(wp);
+      const inv = neckAnchor.matrixWorld.clone().invert();
+      const collarY = Math.max(wp.y + 0.055, fit.eyeY - 0.195);
+      const target = new THREE.Matrix4().makeTranslation(0, collarY, fit.headCenterZ + 0.014);
+      const local = inv.multiply(target);
+      this.neckMount = new THREE.Group();
+      this.neckMount.name = "NooklingNeckMount";
+      local.decompose(this.neckMount.position, this.neckMount.quaternion, this.neckMount.scale);
+      neckAnchor.add(this.neckMount);
     }
     const lh = this.bones.leftHand || this.bones.rightHand;
     if (lh) {
@@ -736,13 +798,25 @@ export class Her {
       local.decompose(this.handMount.position, this.handMount.quaternion, this.handMount.scale);
       lh.add(this.handMount);
     }
+    const rh = this.bones.rightHand || this.bones.leftHand;
+    if (rh) {
+      const wp = new THREE.Vector3();
+      rh.getWorldPosition(wp);
+      const inv = rh.matrixWorld.clone().invert();
+      const target = new THREE.Matrix4().makeTranslation(wp.x, wp.y, wp.z);
+      const local = inv.multiply(target);
+      this.rightHandMount = new THREE.Group();
+      this.rightHandMount.name = "NooklingRightHandMount";
+      local.decompose(this.rightHandMount.position, this.rightHandMount.quaternion, this.rightHandMount.scale);
+      rh.add(this.rightHandMount);
+    }
   }
 
   setAccessories(ids = []) {
-    const clean = (Array.isArray(ids) ? ids : []).filter((id) => Boolean(ACCESSORY_SLOTS[id]));
-    // Keep at most one accessory per slot (head / face / hand)
+    const clean = (Array.isArray(ids) ? ids : []).filter((id) => Boolean(ACCESSORY_SLOTS[accessoryBaseId(id)]));
+    // Keep at most one accessory per slot (head / face / hand / neck)
     const bySlot = new Map();
-    for (const id of clean) bySlot.set(ACCESSORY_SLOTS[id], id);
+    for (const id of clean) bySlot.set(ACCESSORY_SLOTS[accessoryBaseId(id)], id);
     const wanted = new Set(bySlot.values());
 
     // Remove unequipped meshes cleanly
@@ -756,14 +830,27 @@ export class Her {
     // Build & attach newly equipped meshes
     for (const id of wanted) {
       if (this._accessoryNodes.has(id)) continue;
-      const slot = ACCESSORY_SLOTS[id];
-      const mount = slot === "hand" ? this.handMount : this.headMount;
+      const slot = ACCESSORY_SLOTS[accessoryBaseId(id)];
+      const mount = slot === "hand" ? this.handMount : (slot === "neck" ? this.neckMount : this.headMount);
       if (!mount) continue;
       const mesh = buildAccessoryMesh(id, this.modelId, this.renderStyle);
       if (!mesh) continue;
-      if (slot === "hand") mesh.visible = this._handPropsVisible;
+      if (slot === "hand") mesh.visible = this._handPropsVisible && !this._cleanBroomActive && !this._quietScene;
       mount.add(mesh);
       this._accessoryNodes.set(id, mesh);
+    }
+  }
+
+  /** Shows or hides the cozy lap blanket when tucked in during a nap (Module 09). */
+  setNapBlanketVisible(yes) {
+    const next = Boolean(yes);
+    this._napBlanketVisible = next;
+    if (next && !this._napBlanket && this._quietPropGroup) {
+      this._napBlanket = buildNapBlanket(this.renderStyle);
+      this._quietPropGroup.add(this._napBlanket);
+    }
+    if (this._napBlanket) {
+      this._napBlanket.visible = next;
     }
   }
 
@@ -772,7 +859,121 @@ export class Her {
     if (next === this._handPropsVisible) return;
     this._handPropsVisible = next;
     for (const [id, node] of this._accessoryNodes.entries()) {
-      if (ACCESSORY_SLOTS[id] === "hand") node.visible = next;
+      if (ACCESSORY_SLOTS[id] === "hand") node.visible = next && !this._cleanBroomActive && !this._quietScene;
+    }
+  }
+
+  /** Shows or hides the temporary 3D magic broom during the 🧹 Background Clean sweep animation. */
+  setCleanBroomVisible(yes) {
+    const next = Boolean(yes);
+    this._cleanBroomActive = next;
+    if (next && !this._cleanBroom && this.handMount) {
+      this._cleanBroom = buildMagicBroom(this.renderStyle);
+      this.handMount.add(this._cleanBroom);
+    }
+    if (this._cleanBroom) {
+      this._cleanBroom.visible = next;
+      if (next) this._cleanBroom.userData._uprightInit = false;
+    }
+    for (const [id, node] of this._accessoryNodes.entries()) {
+      if (ACCESSORY_SLOTS[id] === "hand") node.visible = this._handPropsVisible && !next && !this._quietScene;
+    }
+  }
+
+  /** Mounts or swaps the 3D prop for Quiet Companion scenes ("" hides prop & restores handheld accessories). */
+  setQuietScene(sceneId = "") {
+    const next = typeof sceneId === "string" ? sceneId.trim() : "";
+    this._quietScene = next;
+    if (this._quietPropScene !== next) {
+      if (this._quietProp) {
+        this._quietProp.removeFromParent();
+        disposeGroup(this._quietProp);
+        this._quietProp = null;
+      }
+      this._quietPropScene = next;
+      if (next && this._quietPropGroup) {
+        const built = buildQuietSceneProp(next, this.renderStyle);
+        if (built) {
+          this._quietPropGroup.add(built);
+          this._quietProp = built;
+        }
+      }
+    }
+    if (this._quietProp) {
+      this._quietProp.visible = Boolean(next);
+    }
+    for (const [id, node] of this._accessoryNodes.entries()) {
+      if (ACCESSORY_SLOTS[accessoryBaseId(id)] === "hand") {
+        node.visible = this._handPropsVisible && !this._cleanBroomActive && !this._quietScene && !this._fishingPhase;
+      }
+    }
+  }
+
+  /** Shows/hides the 3D fishing rod (RightHand) and sparkling caught fish (LeftHand) during high-ledge fishing. */
+  setFishingState(phase = "", fishSpec = null) {
+    const next = typeof phase === "string" ? phase.trim() : "";
+    this._fishingPhase = next;
+    const rodOn = Boolean(next);
+    if (rodOn && !this._fishingRod && this._quietPropGroup) {
+      this._fishingRod = buildFishingRod(this.renderStyle);
+      // Mounted in character-root space so we position it at exact RightHand grip & orient along Codex's exact (pitch, lean) curves!
+      this._quietPropGroup.add(this._fishingRod);
+    }
+    if (this._fishingRod) {
+      this._fishingRod.visible = rodOn;
+    }
+
+    // Show sparkling 3D caught fish right above her LeftHand palm during "catch" showcase (exact Codex local grip)!
+    if (this._caughtFish) {
+      this._caughtFish.removeFromParent();
+      disposeGroup(this._caughtFish);
+      this._caughtFish = null;
+    }
+    if (next === "catch" && fishSpec && this._quietPropGroup) {
+      const mesh = build3DFishMesh(fishSpec, this.renderStyle, 1.15);
+      mesh.rotation.y = Math.PI * 0.45;
+      this._quietPropGroup.add(mesh);
+      this._caughtFish = mesh;
+    }
+
+    for (const [id, node] of this._accessoryNodes.entries()) {
+      if (ACCESSORY_SLOTS[accessoryBaseId(id)] === "hand") {
+        node.visible = this._handPropsVisible && !this._cleanBroomActive && !this._quietScene && !rodOn;
+      }
+    }
+  }
+
+  /** Returns live world coordinates of her 3D fishing rod tip (for FishingOverlay silk line!). */
+  getFishingRodTipWorld() {
+    if (this._fishingRod && this._fishingRod.visible && this._fishingRod.userData.tipMarker) {
+      this.root.updateMatrixWorld(true);
+      return this._fishingRod.userData.tipMarker.getWorldPosition(new THREE.Vector3());
+    }
+    const v = this.head();
+    return v.add(new THREE.Vector3(-0.32, 0.16, 0.35));
+  }
+
+  /** Sets 0..3 caught 3D fish that swim gracefully in glowing orbits around her body! */
+  setOrbitFish(speciesList = []) {
+    for (const entry of this._orbitFishEntries) {
+      entry.mesh.removeFromParent();
+      disposeGroup(entry.mesh);
+    }
+    this._orbitFishEntries = [];
+    const list = Array.isArray(speciesList) ? speciesList.slice(0, 3) : [];
+    for (let i = 0; i < list.length; i++) {
+      const sp = list[i];
+      if (!sp || !sp.id) continue;
+      const mesh = build3DFishMesh(sp, this.renderStyle, 0.80);
+      this._orbitFishGroup.add(mesh);
+      this._orbitFishEntries.push({
+        mesh,
+        radius: 0.37 + i * 0.062,
+        baseY: 0.56 + i * 0.25,
+        speed: (0.72 + i * 0.16) * (i % 2 === 0 ? 1 : -1),
+        phase: (i / Math.max(1, list.length)) * Math.PI * 2 + 0.5,
+        bobAmp: 0.068 + i * 0.018,
+      });
     }
   }
 
@@ -875,6 +1076,11 @@ export class Her {
     c.skateDir += (clamp(t.skateDir || 0, -1, 1) - c.skateDir) * kFast;
     c.skateAmt += (clamp(t.skateAmt || 0, 0, 1) - c.skateAmt) * kFast;
     c.musicGroove += (clamp(t.musicGroove || 0, 0, 1) - c.musicGroove) * Math.min(1, dt * 6.5);
+    c.broomSweep += (clamp(t.broomSweep || 0, 0, 1) - c.broomSweep) * Math.min(1, dt * 10);
+    const qScene = t.quietScene || "";
+    c.quietBlend += ((qScene ? 1 : 0) - c.quietBlend) * Math.min(1, dt * 7);
+    const gInt = t.glassInteract || "";
+    c.glassBlend += ((gInt ? 1 : 0) - c.glassBlend) * Math.min(1, dt * 9);
 
     const addRot = (bone, rx, ry, rz) => {
       if (!bone || (Math.abs(rx) + Math.abs(ry) + Math.abs(rz) < 0.0005)) return;
@@ -901,15 +1107,25 @@ export class Her {
     const grooveSpinePitch = -mg * downbeat * 0.09;
     const grooveSpineYaw = mg * beatSway * 0.10;
 
+    // Energetic rhythmic magic-broom sweeping cadence (~1.8 sweeps/sec!)
+    const bsAmt = c.broomSweep;
+    const sweepWave = Math.sin(this._lifeTime * 11.4);
+    const sweepHeadYaw = bsAmt * sweepWave * 0.24;
+    const sweepHeadRoll = bsAmt * sweepWave * 0.14;
+    const sweepHeadPitch = bsAmt * (0.10 + Math.abs(sweepWave) * 0.06);
+    const sweepSpineLean = bsAmt * sweepWave * 0.13;
+    const sweepSpineYaw = bsAmt * sweepWave * 0.28;
+    const sweepSpinePitch = -bsAmt * (0.16 + Math.abs(sweepWave) * 0.05);
+
     // Exact Mixamo (-90 deg Y Hips) bone-space mapping verified on her_v2 & gemini_cat:
     //   Local +X = World +Z (forward)  -> +rx rolls/leans crown screen-LEFT (-X), lifts LeftArm/LeftLeg screen-RIGHT (+X)
     //   Local +Y = World +Y (up/down)  -> +ry yaws nose screen-RIGHT (+X)
     //   Local +Z = World -X (scr-left) -> +rz pitches nose UP (+Y) / arches spine BACK / bends knees BACK / swings limbs BACK
 
     // Spinal lean (side-to-side), yaw (open shoulders), and pitch (+arch back when looking up, -bow forward when looking down/skating)
-    const totalLean = clamp(c.spineLean + grooveSpineLean + c.dragDir * 0.28 * c.dangle, -0.45, 0.45);
-    const totalSpinePitch = clamp(c.spinePitch + grooveSpinePitch, -0.32, 0.30);
-    const totalSpineYaw = clamp(c.spineYaw + grooveSpineYaw, -0.32, 0.32);
+    const totalLean = clamp(c.spineLean + grooveSpineLean + sweepSpineLean + c.dragDir * 0.28 * c.dangle, -0.45, 0.45);
+    const totalSpinePitch = clamp(c.spinePitch + grooveSpinePitch + sweepSpinePitch, -0.34, 0.30);
+    const totalSpineYaw = clamp(c.spineYaw + grooveSpineYaw + sweepSpineYaw, -0.36, 0.36);
     if (Math.abs(totalLean) + Math.abs(totalSpinePitch) + Math.abs(totalSpineYaw) > 0.001) {
       addRot(this.bones.spine, totalLean * 0.28, totalSpineYaw * 0.25, totalSpinePitch * 0.28);
       addRot(this.bones.spine1, totalLean * 0.36, totalSpineYaw * 0.35, totalSpinePitch * 0.36);
@@ -917,9 +1133,9 @@ export class Her {
     }
 
     // Head & neck look-up/down (-headPitch -> +rz = look UP, -rz = look DOWN), yaw (+ry = right), roll (+rx = tilt left)
-    const finalHeadRoll = clamp(c.headRoll + grooveHeadRoll, -0.34, 0.34);
-    const finalHeadYaw = clamp(c.headYaw + grooveHeadYaw, -0.54, 0.54);
-    const finalHeadPitch = clamp(c.headPitch + grooveHeadPitch, -0.52, 0.50);
+    const finalHeadRoll = clamp(c.headRoll + grooveHeadRoll + sweepHeadRoll, -0.34, 0.34);
+    const finalHeadYaw = clamp(c.headYaw + grooveHeadYaw + sweepHeadYaw, -0.54, 0.54);
+    const finalHeadPitch = clamp(c.headPitch + grooveHeadPitch + sweepHeadPitch, -0.52, 0.50);
     addRot(this.bones.neck, finalHeadRoll * 0.35, finalHeadYaw * 0.40, -finalHeadPitch * 0.38);
     addRot(this.headBone, finalHeadRoll * 0.65, finalHeadYaw * 0.60, -finalHeadPitch * 0.62);
 
@@ -1003,6 +1219,48 @@ export class Her {
       if (c.gripR > 0.01) {
         addRot(this.bones.leftArm, 0.55 * c.gripR, -0.2 * c.gripR, -0.45 * c.gripR);
         addRot(this.bones.leftForeArm, 0, 0, -0.45 * c.gripR);
+      } else if (bsAmt > 0.02 && c.gripL <= 0.01) {
+        // Two-handed energetic magic broom sweeping swing!
+        addRot(this.bones.leftArm, (0.36 - sweepWave * 0.42) * bsAmt, sweepWave * 0.22 * bsAmt, -0.62 * bsAmt);
+        addRot(this.bones.leftForeArm, 0, 0, -0.46 * bsAmt);
+        addRot(this.bones.rightArm, -(0.36 + sweepWave * 0.36) * bsAmt, sweepWave * 0.22 * bsAmt, -0.58 * bsAmt);
+        addRot(this.bones.rightForeArm, 0, 0, -0.48 * bsAmt);
+        // Springy rhythmic step-stance knees
+        addRot(this.bones.leftUpLeg, 0.08 * bsAmt, 0, -0.10 * Math.abs(sweepWave) * bsAmt);
+        addRot(this.bones.rightUpLeg, -0.08 * bsAmt, 0, -0.10 * Math.abs(sweepWave) * bsAmt);
+        addRot(this.bones.leftLeg, 0, 0, 0.20 * Math.abs(sweepWave) * bsAmt);
+        addRot(this.bones.rightLeg, 0, 0, 0.20 * Math.abs(sweepWave) * bsAmt);
+      } else if (c.glassBlend > 0.02 && gInt) {
+        // Module 09 · Across-the-Glass tactile interaction poses (palm press, high-five, hand-hold, lean, calm gaze)
+        const gb = c.glassBlend;
+        const pulse = clamp(t.glassPulse || 0, 0, 1);
+        const gentleSway = Math.sin(this._lifeTime * 2.6) * 0.04;
+        if (gInt === "palm_press") {
+          // Right palm pressed gently forward against the glass at chest/shoulder height!
+          addRot(this.bones.rightArm, -0.58 * gb, 0.28 * gb, -1.52 * gb);
+          addRot(this.bones.rightForeArm, 0, 0.20 * gb, -0.46 * gb);
+          addRot(this.bones.rightHand, 0, 0, 0.48 * gb);
+          addRot(this.bones.spine2, 0.05 * gb, -0.08 * gb, -0.06 * gb);
+          addRot(this.headBone, (0.09 + gentleSway) * gb, -0.04 * gb, (0.04 + pulse * 0.04) * gb);
+        } else if (gInt === "high_five") {
+          // Right hand raised cheerfully up beside cheek for a lively high-five!
+          const lift = Math.sin(this._lifeTime * 5.2) * 0.05;
+          addRot(this.bones.rightArm, (-0.98 + lift) * gb, 0.24 * gb, -1.78 * gb);
+          addRot(this.bones.rightForeArm, 0, 0.14 * gb, -0.40 * gb);
+          addRot(this.bones.rightHand, 0, 0, 0.38 * gb);
+          addRot(this.headBone, -0.09 * gb, 0.06 * gb, 0.09 * gb);
+        } else if (gInt === "hold_hand") {
+          addRot(this.bones.rightArm, -0.18 * gb, 0.08 * gb, -0.72 * gb);
+          addRot(this.bones.rightForeArm, 0, 0.12 * gb, -0.34 * gb);
+          addRot(this.bones.spine2, (0.06 + gentleSway) * gb, 0, -0.04 * gb);
+          addRot(this.headBone, (0.12 + gentleSway) * gb, 0, 0.03 * gb);
+        } else if (gInt === "lean") {
+          addRot(this.bones.spine1, 0.14 * gb, 0, -0.04 * gb);
+          addRot(this.bones.spine2, 0.14 * gb, 0, -0.04 * gb);
+          addRot(this.headBone, 0.20 * gb, -0.06 * gb, -0.04 * gb);
+        } else if (gInt === "gaze") {
+          addRot(this.headBone, gentleSway * 0.6 * gb, 0, 0.04 * gb);
+        }
       } else if (mg > 0.02 && c.gripL <= 0.01 && this.playing !== "island_hang") {
         // Joyful beat-tapping arms + subtle bouncy knees so her whole body grooves to music!
         const bopL = (0.24 + Math.max(0, beatSway) * 0.22 + downbeat * 0.14) * mg;
@@ -1019,9 +1277,11 @@ export class Her {
       }
     }
 
-    // Subtle body bounce vertically on every beat when grooving to music
+    // Subtle body bounce vertically on every beat or broom sweep
     if (this.body) {
-      const targetBodyY = mg > 0.01 ? -0.024 * downbeat * mg : 0;
+      const targetBodyY = bsAmt > 0.01
+        ? -0.022 * Math.abs(sweepWave) * bsAmt
+        : (mg > 0.01 ? -0.024 * downbeat * mg : 0);
       this.body.position.y += (targetBodyY - this.body.position.y) * Math.min(1, dt * 16);
     }
 
@@ -1176,11 +1436,100 @@ export class Her {
       this._eyeUniforms.uBlush.value = bs.blushVal;
     }
     this.driveTwists(dt);
+    const activeAccList = [];
     if (this._accessoryNodes && this._accessoryNodes.size) {
-      this.root.updateMatrixWorld(true);
-      animateAccessories(this._accessoryNodes.values(), dt, this._lifeTime, this.root);
+      for (const n of this._accessoryNodes.values()) activeAccList.push(n);
     }
-    this._updateMusicNotes(dt, mg);
+    if (this._cleanBroom && this._cleanBroom.visible) {
+      this._cleanBroom.userData.uprightEuler.set(-0.22, 0, -0.24 + sweepWave * 0.56 * bsAmt);
+      activeAccList.push(this._cleanBroom);
+    }
+    if (this._quietProp && this._quietProp.visible) {
+      if (this.playing === "quiet_read" && this.current) {
+        this._quietProp.userData.clipTime = this.current.time;
+      } else {
+        this._quietProp.userData.clipTime = -1;
+      }
+      activeAccList.push(this._quietProp);
+    }
+    if (this._fishingRod && this._fishingRod.visible) {
+      // Exact Codex (gpt-6.3-astra) character-space rod axis curves: (frame, pitchDeg, leanDeg)
+      const ROD_CURVES = {
+        fish_cast: [[0,23,-16],[4,16,-17],[9,69,-28.3],[12,119,-27.7],[15,127,-27],[18,86,-28.3],[22,25,-27.7],[26,9,-26],[34,32,-24.3],[42,25,-26],[48,27,-26]],
+        fish_idle: [[0,27,-26],[56,17.3,-26.6],[64,28.2,-26.7],[76,17.2,-26.6],[85,26.3,-26.5],[120,27,-26]],
+        fish_reel: [[0,23,-16],[3,18.9,-14],[14,57,-36],[16,55,-35],[24,16,-14],[27,17,-14],[38,62,-38],[40,61,-37],[48,23,-16]],
+        fish_catch: [[0,23,-16],[5,16,-12],[12,66,-33],[16,83,-37],[20,67,-46],[27,41,-48],[33,37,-46],[41,45,-45],[48,39,-47],[55,27,-35],[61,24,-27],[66,27,-26]],
+      };
+      const clipName = this.playing;
+      const curve = ROD_CURVES[clipName] || ROD_CURVES.fish_idle;
+      const f = this.current ? (this.current.time * 30.0) : 0;
+      let pDeg = curve[0][1], lDeg = curve[0][2];
+      for (let i = 0; i < curve.length - 1; i++) {
+        const a = curve[i], b = curve[i + 1];
+        if (f >= a[0] && f <= b[0]) {
+          const u = (b[0] - a[0]) > 0.001 ? (f - a[0]) / (b[0] - a[0]) : 0;
+          const s = u * u * (3 - 2 * u);
+          pDeg = a[1] + (b[1] - a[1]) * s;
+          lDeg = a[2] + (b[2] - a[2]) * s;
+          break;
+        }
+        if (f > b[0]) { pDeg = b[1]; lDeg = b[2]; }
+      }
+      if (this._fishingPhase === "bite") {
+        pDeg -= 9 + Math.sin(this._lifeTime * 24) * 5;
+      }
+      // Position rod origin at exact RightHand grip point in meter-scale world space (safe across cm & m rigs!)
+      this.root.updateMatrixWorld(true);
+      const rh = this.bones.rightHand;
+      if (rh) {
+        const rhQ = rh.getWorldQuaternion(new THREE.Quaternion());
+        const gripWorld = rh.getWorldPosition(new THREE.Vector3())
+          .add(new THREE.Vector3(0.00035, 0.07127, -0.01429).applyQuaternion(rhQ));
+        this._fishingRod.position.copy(this._quietPropGroup.worldToLocal(gripWorld));
+      }
+      const pRad = THREE.MathUtils.degToRad(pDeg);
+      const lRad = THREE.MathUtils.degToRad(lDeg);
+      const axis = new THREE.Vector3(Math.sin(lRad), Math.cos(lRad) * Math.sin(pRad), Math.cos(lRad) * Math.cos(pRad)).normalize();
+      this._fishingRod.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis);
+    }
+    if (this._caughtFish) {
+      const cf = this.playing === "fish_catch" && this.current ? (this.current.time * 30.0) : 34;
+      const showFish = this._fishingPhase === "catch" && (this.playing !== "fish_catch" || cf >= 18);
+      this._caughtFish.visible = showFish;
+      if (showFish && this.bones.leftHand) {
+        this.root.updateMatrixWorld(true);
+        const lh = this.bones.leftHand;
+        const lhQ = lh.getWorldQuaternion(new THREE.Quaternion());
+        const lhWorld = lh.getWorldPosition(new THREE.Vector3())
+          .add(new THREE.Vector3(0.00031, 0.07604, -0.01289).applyQuaternion(lhQ));
+        const localPos = this._quietPropGroup.worldToLocal(lhWorld);
+        this._caughtFish.position.set(localPos.x + 0.095, localPos.y + 0.045, localPos.z + 0.065);
+        animate3DFish(this._caughtFish, this._lifeTime, 0);
+      }
+    }
+    if (this._orbitFishEntries && this._orbitFishEntries.length) {
+      for (const e of this._orbitFishEntries) {
+        const ang = this._lifeTime * e.speed + e.phase;
+        const nextAng = ang + Math.sign(e.speed) * 0.08;
+        const x = Math.cos(ang) * e.radius;
+        const z = Math.sin(ang) * (e.radius * 0.82);
+        const y = e.baseY + Math.sin(this._lifeTime * 1.65 + e.phase) * e.bobAmp;
+        const nx = Math.cos(nextAng) * e.radius;
+        const nz = Math.sin(nextAng) * (e.radius * 0.82);
+        const ny = e.baseY + Math.sin((this._lifeTime + 0.08) * 1.65 + e.phase) * e.bobAmp;
+        e.mesh.position.set(x, y, z);
+        e.mesh.lookAt(
+          this._orbitFishGroup.localToWorld(new THREE.Vector3(nx, ny, nz)),
+        );
+        animate3DFish(e.mesh, this._lifeTime, e.phase);
+      }
+    }
+    if (activeAccList.length) {
+      this.root.updateMatrixWorld(true);
+      animateAccessories(activeAccList, dt, this._lifeTime, this.root);
+    }
+    const noteGroove = qScene === "music_swing" ? Math.max(mg, 0.54 * c.quietBlend) : mg;
+    this._updateMusicNotes(dt, noteGroove);
   }
 
   // Set each forearm twist helper to half of its hand's twist (relative to rest) about the forearm axis.

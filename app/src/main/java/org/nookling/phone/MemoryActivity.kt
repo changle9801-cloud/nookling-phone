@@ -72,7 +72,142 @@ class MemoryActivity : Activity() {
                 put("herName", prefs.herName)
                 put("memories", arr)
                 put("stats", store.memoryStats())
+                put("notebook", NotebookEngine.exportNotebookStateJson(store, prefs.herName))
+                put("habits", RapportStore.exportHabitsJson(store))
+                put("activeCompanionStyle", RapportStore.activeCompanionStyle(store))
             }.toString()
+        }
+
+        @JavascriptInterface
+        fun updateHabit(id: String, newLabel: String, newValue: String) = runOnUiThread {
+            val store = MemoryStore.get(this@MemoryActivity)
+            RapportStore.updateHabitLabel(store, id, newLabel, newValue.ifBlank { null })
+            pushRefresh()
+        }
+
+        @JavascriptInterface
+        fun deleteHabit(id: String) = runOnUiThread {
+            RapportStore.removeHabit(MemoryStore.get(this@MemoryActivity), id)
+            pushRefresh()
+        }
+
+        @JavascriptInterface
+        fun setRememberedCompanionStyle(styleId: String) = runOnUiThread {
+            val store = MemoryStore.get(this@MemoryActivity)
+            if (styleId.isBlank()) {
+                RapportStore.removeHabit(store, "companion_pref")
+            } else {
+                RapportStore.rememberCompanionStyle(store, styleId)
+            }
+            pushRefresh()
+        }
+
+        @JavascriptInterface
+        fun getNotebook(): String =
+            NotebookEngine.exportNotebookStateJson(MemoryStore.get(this@MemoryActivity), prefs.herName).toString()
+
+        @JavascriptInterface
+        fun addNote(jsonStr: String) = runOnUiThread {
+            runCatching {
+                val j = JSONObject(jsonStr)
+                val store = MemoryStore.get(this@MemoryActivity)
+                val whenTxt = j.optString("whenLabel", "").trim()
+                val parsed = if (whenTxt.isNotBlank()) NotebookEngine.parseChineseTimeSpec(whenTxt) else null
+                store.addNote(
+                    page = j.optString("page", "user"),
+                    text = j.optString("text", ""),
+                    detail = j.optString("detail", ""),
+                    source = "小本子手写",
+                    whenLabel = whenTxt,
+                    happensAt = parsed?.happensAtMs,
+                    followUpAfter = parsed?.followUpAfterMs,
+                    manualEdit = true,
+                    createLinkedThread = parsed != null,
+                )
+                pushRefresh()
+            }
+        }
+
+        @JavascriptInterface
+        fun updateNote(jsonStr: String) = runOnUiThread {
+            runCatching {
+                val j = JSONObject(jsonStr)
+                val store = MemoryStore.get(this@MemoryActivity)
+                val id = j.getLong("id")
+                if (j.optBoolean("acceptInvite", false)) {
+                    NotebookEngine.acceptPendingInvite(store, id)
+                } else {
+                    val hasWhen = j.has("whenLabel")
+                    val whenTxt = if (hasWhen) j.optString("whenLabel", "").trim() else null
+                    val clearSched = j.optBoolean("clearSchedule", false) || (hasWhen && whenTxt.isNullOrBlank())
+                    val parsed = if (!clearSched && !whenTxt.isNullOrBlank()) NotebookEngine.parseChineseTimeSpec(whenTxt) else null
+                    store.updateNote(
+                        id = id,
+                        page = if (j.has("page")) j.optString("page") else null,
+                        text = if (j.has("text")) j.optString("text") else null,
+                        detail = if (j.has("detail")) j.optString("detail") else null,
+                        status = if (j.has("status")) j.optString("status") else null,
+                        whenLabel = whenTxt,
+                        happensAt = parsed?.happensAtMs,
+                        followUpAfter = parsed?.followUpAfterMs,
+                        clearSchedule = clearSched,
+                        resetAskState = j.optBoolean("resetAskState", false) || (parsed != null),
+                        outcome = if (j.has("outcome")) j.optString("outcome") else null,
+                        feeling = if (j.has("feeling")) j.optString("feeling") else null,
+                        historyEntry = j.optString("historyEntry", ""),
+                        manualEdit = true,
+                    )
+                }
+                pushRefresh()
+            }
+        }
+
+        @JavascriptInterface
+        fun deleteNote(id: Long) = runOnUiThread {
+            MemoryStore.get(this@MemoryActivity).deleteNote(id)
+            pushRefresh()
+        }
+
+        @JavascriptInterface
+        fun startHerPlan(planId: String) = runOnUiThread {
+            NotebookEngine.startHerPlan(MemoryStore.get(this@MemoryActivity), planId.ifBlank { NotebookEngine.PLAN_WHALE_BOOKMARK })
+            pushRefresh()
+        }
+
+        @JavascriptInterface
+        fun advanceHerPlan(planId: String) = runOnUiThread {
+            LivingPlanEngine.advancePlanOneSoloStep(MemoryStore.get(this@MemoryActivity), planId)
+            pushRefresh()
+        }
+
+        @JavascriptInterface
+        fun setPlanColor(planId: String, colorId: String) = runOnUiThread {
+            LivingPlanEngine.setPlanColor(MemoryStore.get(this@MemoryActivity), planId, colorId)
+            pushRefresh()
+        }
+
+        @JavascriptInterface
+        fun nameWhaleBookmark(customName: String) = runOnUiThread {
+            val ks = LivingPlanEngine.nameWhaleBookmark(MemoryStore.get(this@MemoryActivity), customName)
+            if (ks != null) {
+                Toast.makeText(this@MemoryActivity, "书签取名「${ks.customName}」并收进小屋纪念品啦 🔖", Toast.LENGTH_SHORT).show()
+            }
+            pushRefresh()
+        }
+
+        @JavascriptInterface
+        fun answerShare(shareId: String, optionId: String) = runOnUiThread {
+            val fb = LivingPlanEngine.answerShare(this@MemoryActivity, MemoryStore.get(this@MemoryActivity), shareId, optionId)
+            if (fb.isNotBlank()) Toast.makeText(this@MemoryActivity, fb, Toast.LENGTH_SHORT).show()
+            pushRefresh()
+        }
+
+        @JavascriptInterface
+        fun proposePlanInvite(planId: String) = runOnUiThread {
+            val store = MemoryStore.get(this@MemoryActivity)
+            val spec = NotebookEngine.HER_PLANS.firstOrNull { it.id == planId } ?: NotebookEngine.HER_PLANS.first()
+            NotebookEngine.proposeSharedIdea(store, spec.inviteProposal, source = "小屋计划")
+            pushRefresh()
         }
 
         @JavascriptInterface

@@ -58,8 +58,8 @@ const MOODS = {
                micro: ["look_a", "look_b", "afraid", "scared_02"] },
   sad:       { yaw: 0.05,  pitch: 0.18,  roll: 0.06,  turn: 0.12,  speed: 0.85, glance: 0.4, big: 2.5, stroll: 2.0,
                micro: ["relax_shift", "relax_shift2", "wait", "cry_short", "sob"] },
-  lonely:    { yaw: 0,     pitch: -0.03, roll: 0,     turn: -0.1,  speed: 0.95, glance: 0.45, big: 1.4, stroll: 0.6,
-               micro: ["look_a", "look_b", "wait", "beckon", "relax_shift", "call_short2"] },
+  cozy:      { yaw: 0,     pitch: 0.02,  roll: 0.03,  turn: 0,     speed: 0.92, glance: 0.65, big: 1.8, stroll: 1.5,
+               micro: ["relax_shift", "relax_shift2", "look_a", "look_b", "wait"] },
 };
 let mood = "calm";
 let energy = 0.7; // 0..1, from the time of day
@@ -155,6 +155,8 @@ let slidingOnRamp = 0; // -1 sliding down-left, +1 sliding down-right along an i
 let slideSparkAt = 0;
 let musicPlaying = false;
 let musicNoteAt = 0;
+let cleanSweepUntil = 0;
+let cleanFxAt = 0;
 let scrollImpulse = 0;
 let scrollLookDir = 0; // +1 swiped UP (look up), -1 swiped DOWN (look down)
 let scrollLookAmt = 0; // 0..1 smooth look-up/down intensity
@@ -552,6 +554,150 @@ async function once(name) {
   const ok = await her.play(name, { once: true, fade: 0.24 });
   if (ok && !dragging && !airborne && !isPoseLocked() && skatingDir === 0) {
     her.play(restPoseName(), { once: false, fade: 0.28 });
+  }
+}
+
+const QUIET_CLIPS = {
+  reading: "quiet_read",
+  daydream: "quiet_daydream",
+  music_swing: "quiet_music",
+  watch_video: "quiet_watch",
+  work_desk: "quiet_work",
+  night_nap: "quiet_nap",
+};
+function quietClipName(sceneId = quietScene) {
+  const c = QUIET_CLIPS[sceneId];
+  return c && her?.has?.(c) ? c : (her?.has?.("sit") ? "sit" : "idle");
+}
+
+let quietMode = false;
+let quietScene = "";
+let quietFxAt = 0;
+let glassInteract = ""; // "" | "palm_press" | "high_five" | "hold_hand" | "lean" | "gaze"
+let glassInteractUntil = 0;
+let glassPalmAligned = false;
+let lastHandAnchorAt = 0;
+let napBlanketOn = false;
+let fishingPhase = ""; // "" | "cast" | "wait" | "bite" | "reel" | "catch"
+let fishingFishSpec = null;
+let orbitFishCount = 0;
+let lastRodTipAt = 0;
+
+function reportRodTip(force = false) {
+  if (!her || !fishingPhase || !app?.onFishingRodTip) return;
+  const now = performance.now();
+  if (!force && now - lastRodTipAt < 42) return;
+  lastRodTipAt = now;
+  const wp = her.getFishingRodTipWorld?.();
+  if (!wp) return;
+  const sp = projectToScreen(wp);
+  const nx = THREE.MathUtils.clamp(sp.x / Math.max(1, viewW), -0.35, 1.35);
+  const ny = THREE.MathUtils.clamp(sp.y / Math.max(1, viewH), -0.35, 1.35);
+  app.onFishingRodTip(nx, ny);
+}
+
+function applyFishingState(nextPhase = "", fishJson = null) {
+  const clean = String(nextPhase || "").trim();
+  let spec = null;
+  if (fishJson) {
+    try { spec = typeof fishJson === "string" ? JSON.parse(fishJson) : fishJson; } catch {}
+  }
+  fishingPhase = clean;
+  fishingFishSpec = spec;
+  touched = performance.now();
+  if (!her) return;
+
+  if (!clean) {
+    her.setFishingState?.("", null);
+    if (!quietMode) {
+      sittingOnLedge = false;
+      shadow.visible = true;
+      setPoseGoal({ x: 0, y: 0, rz: 0, ry: 0.15 });
+      if (!dragging && !airborne && !hangingOnIsland && !upsideDown) {
+        her.play("idle", { once: false, fade: 0.24 });
+      }
+    }
+    return;
+  }
+
+  sleeping = false;
+  walking = false;
+  clearDynamicStates();
+  if (mode === "climbed") mode = "float";
+  sittingOnLedge = true;
+  shadow.visible = false;
+  setPoseGoal({ x: 0, y: 0, rz: 0, ry: 0.08 });
+  her.setFishingState?.(clean, spec);
+
+  const clipMap = {
+    cast: "fish_cast",
+    wait: "fish_idle",
+    bite: "fish_reel",
+    reel: "fish_reel",
+    catch: "fish_catch",
+  };
+  const desired = clipMap[clean] || "fish_idle";
+  const clip = her.has(desired) ? desired : (her.has("fish_idle") ? "fish_idle" : "sit");
+  const isOnce = clip === "fish_cast" || clip === "fish_catch";
+  her.play(clip, { once: isOnce, fade: 0.20 });
+
+  if (clean === "bite") {
+    const hp = projectToScreen(her.head());
+    spawnFloater(hp.x + 12, Math.max(12, hp.y - 8), "❗", "#e85d3f", 18);
+  } else if (clean === "catch") {
+    her.triggerHappyEyes?.(3600);
+    const hp = projectToScreen(her.head());
+    spawnFloater(hp.x - 10, Math.max(12, hp.y - 8), spec?.emoji || "🐠", "#f09d38", 18);
+    spawnFloater(hp.x + 14, Math.max(14, hp.y - 4), "✨", "#ffd15c", 16);
+  }
+  setTimeout(() => reportRodTip(true), 120);
+}
+
+function reportHandAnchor(force = false) {
+  if (!her || !app?.onHandAnchor) return;
+  const now = performance.now();
+  if (!force && now - lastHandAnchorAt < 120) return;
+  lastHandAnchorAt = now;
+  const handBone = her.bones.rightHand || her.bones.leftHand;
+  if (!handBone) {
+    app.onHandAnchor(0.56, 0.44);
+    return;
+  }
+  const wp = handBone.getWorldPosition(new THREE.Vector3());
+  const sp = projectToScreen(wp);
+  const nx = THREE.MathUtils.clamp(sp.x / Math.max(1, viewW), 0.16, 0.84);
+  const ny = THREE.MathUtils.clamp(sp.y / Math.max(1, viewH), 0.14, 0.82);
+  app.onHandAnchor(nx, ny);
+}
+
+function startGlassInteract(kind = "", durationMs = 7500) {
+  const next = String(kind || "").trim();
+  glassInteract = next;
+  glassPalmAligned = false;
+  glassInteractUntil = next ? performance.now() + Math.max(1200, Number(durationMs) || 7500) : 0;
+  touched = performance.now();
+  if (!her) return;
+  if (!next) {
+    her.setOverlay({ glassInteract: "", glassPulse: 0 });
+    return;
+  }
+  if (next === "palm_press" || next === "high_five") {
+    if (!quietMode && !hangingOnIsland) her.play("idle", { once: false, fade: 0.18 });
+    her.triggerHappyEyes?.(durationMs);
+    setTimeout(() => reportHandAnchor(true), 240);
+    setTimeout(() => reportHandAnchor(true), 480);
+  } else if (next === "hold_hand") {
+    her.triggerHappyEyes?.(3200);
+    const hp = projectToScreen(her.head());
+    spawnFloater(hp.x + 8, Math.max(14, hp.y - 6), "🤝", "#df8450", 16);
+  } else if (next === "lean") {
+    her.triggerHappyEyes?.(3800);
+    const hp = projectToScreen(her.head());
+    spawnFloater(hp.x + 6, Math.max(14, hp.y - 8), "♥", "#e26885", 16);
+  } else if (next === "gaze") {
+    her.triggerHappyEyes?.(4200);
+    const hp = projectToScreen(her.head());
+    spawnFloater(hp.x, Math.max(14, hp.y - 8), "✨", "#e0a94f", 14);
   }
 }
 
@@ -988,6 +1134,13 @@ function onDragEnd(shaken, falling) {
     return;
   }
   if (mode === "climbed") mode = "float";
+  if (quietMode && quietScene && !shaken) {
+    sittingOnLedge = true;
+    shadow.visible = false;
+    setPoseGoal({ x: 0, y: 0, rz: 0, ry: 0.04 });
+    her.play(quietClipName(), { once: false, fade: 0.20 });
+    return;
+  }
   shadow.visible = true;
   bounceVel = -1.2;
   once(shaken ? fresh(["complain_short", "scared_01"]) : fresh(["relax_shift", "look_a"]));
@@ -1022,6 +1175,13 @@ function land(impact) {
   const shaken = shakenInAir;
   shakenInAir = false;
   if (!her) return;
+  if (quietMode && quietScene && !shaken && k <= 0.55) {
+    sittingOnLedge = true;
+    shadow.visible = false;
+    setPoseGoal({ x: 0, y: 0, rz: 0, ry: 0.04 });
+    her.play(quietClipName(), { once: false, fade: 0.22 });
+    return;
+  }
   if (shaken) once(fresh(["complain_short", "angry_01"]));
   else if (k > 0.55) {
     once(fresh(["scared_01", "complain_short", "afraid"]));
@@ -1234,19 +1394,42 @@ renderer.domElement.addEventListener("click", (e) => {
     return;
   }
 
-  // Head pat (top ~30% of body) vs body tap (opens unclipped native action orbs!)
+  // Head pat (top ~30% of body) vs Hand hold (direct touch on projected hand!) vs Daydream mutual gaze vs body tap
   const headPos = projectToScreen(her.head());
   const isHeadTap = sy < headPos.y + viewH * 0.08;
   if (isHeadTap) {
+    if (quietMode && quietScene === "daydream") {
+      // Module 09 · Gentle calm eye-contact during daydream without breaking quiet mood
+      startGlassInteract("gaze", 4200);
+      app?.onTouchEvent?.("gaze");
+      return;
+    }
     her.triggerHappyEyes(2700);
-    if (!hangingOnIsland) once(fresh(["heart_short", "laugh_short2", "laugh_short"]));
+    if (!hangingOnIsland && !quietMode) once(fresh(["heart_short", "laugh_short2", "laugh_short"]));
     spawnFloater(headPos.x, Math.max(14, headPos.y - 6), "♥", "#e2557a", 16);
     app?.onTouchEvent?.("head_pat");
     return;
   }
 
+  // Direct hand-region touch -> Hold Hand ("牵手") strictly from hand region, preserving head pat, body tap & drag!
+  const handBones = [her.bones.rightHand, her.bones.leftHand].filter(Boolean);
+  const handHitR = Math.max(22, Math.min(viewW, viewH) * 0.145);
+  let tappedHand = false;
+  for (const hb of handBones) {
+    const hp2 = projectToScreen(hb.getWorldPosition(new THREE.Vector3()));
+    if (Math.hypot(sx - hp2.x, sy - hp2.y) <= handHitR) {
+      tappedHand = true;
+      break;
+    }
+  }
+  if (tappedHand && !hangingOnIsland) {
+    startGlassInteract("hold_hand", 3600);
+    app?.onTouchEvent?.("hold_hand");
+    return;
+  }
+
   her.triggerEarTwitch();
-  if (!hangingOnIsland) once(fresh(["greet_01", "beckon", "laugh_short"]));
+  if (!hangingOnIsland && !quietMode) once(fresh(["greet_01", "beckon", "laugh_short"]));
   app?.onBodyTapped?.();
 });
 
@@ -1260,7 +1443,7 @@ document.addEventListener("contextmenu", (e) => {
 // she asks the app to stroll along the bottom of the screen (it says no when she is not standing there).
 
 function free() {
-  return her && !dragging && !airborne && !walking && !slidingOnRamp && !tiltSlidingDir && !skatingDir &&
+  return her && !quietMode && !dragging && !airborne && !walking && !slidingOnRamp && !tiltSlidingDir && !skatingDir &&
     !hangingOnIsland && !upsideDown && !sleeping && !sittingOnLedge &&
     Math.abs(tiltVal) < 0.16 && scrollLookAmt < 0.05 &&
     (mode === "float" || mode === "climbed") && her.current?.loop !== THREE.LoopOnce &&
@@ -1295,11 +1478,6 @@ async function ambientLife() {
       await once(clip);
       continue;
     }
-    if (mood === "lonely" && Math.random() < 0.22) {
-      knock();
-      await sleep(3800);
-      continue;
-    }
     if (musicPlaying && Math.random() < 0.42) {
       const clip = fresh(["sing_short", "sing_short2", "clap_short"]);
       const hp = projectToScreen(her.head());
@@ -1322,7 +1500,8 @@ async function ambientLife() {
 function setMood(next, e) {
   const n = Number(e);
   if (Number.isFinite(n)) energy = THREE.MathUtils.clamp(n, 0, 1);
-  const m = MOODS[next] ? next : "calm";
+  const normalized = next === "lonely" ? "cozy" : next;
+  const m = MOODS[normalized] ? normalized : "calm";
   if (m === mood) return;
   mood = m;
   touched = performance.now(); // ease into the new pose at full frame rate
@@ -1337,7 +1516,7 @@ const SHOW = {
   sulky:     { clips: ["complain_short", "angry_01"], fx: ["💢", "#d95b43"] },
   surprised: { clips: ["scared_01"], fx: ["!", "#d97757"], hop: true },
   sad:       { clips: [], fx: ["💧", "#6f9bd1"] },
-  lonely:    { clips: ["beckon"], fx: null },
+  cozy:      { clips: ["relax_shift"], fx: ["☁️", "#6bb38e"] },
 };
 
 function showMood() {
@@ -1748,6 +1927,90 @@ window.nookling = {
     musicNoteAt = 0;
     touched = performance.now();
   },
+  startGlassInteract: (kind, durationMs = 7500) => startGlassInteract(kind, durationMs),
+  setGlassPalmAligned: (aligned) => {
+    glassPalmAligned = Boolean(aligned);
+    if (glassPalmAligned && her) {
+      her.triggerHappyEyes?.(3600);
+      const hp = projectToScreen(her.head());
+      spawnFloater(hp.x, Math.max(14, hp.y - 8), "♥", "#e27848", 16);
+    }
+  },
+  setNapBlanket: (on) => {
+    napBlanketOn = Boolean(on);
+    her?.setNapBlanketVisible?.(napBlanketOn);
+    if (napBlanketOn && her) {
+      her.triggerHappyEyes?.(2800);
+      const hp = projectToScreen(her.head());
+      spawnFloater(hp.x, Math.max(14, hp.y - 8), "🌙", "#e6b45a", 15);
+    }
+  },
+  queryHandAnchor: () => reportHandAnchor(true),
+  setFishingState: (phase, fishJsonStr = "") => applyFishingState(phase, fishJsonStr || null),
+  setOrbitFish: (jsonStr) => {
+    try {
+      const list = typeof jsonStr === "string" ? JSON.parse(jsonStr) : (Array.isArray(jsonStr) ? jsonStr : []);
+      orbitFishCount = Array.isArray(list) ? list.length : 0;
+      her?.setOrbitFish?.(list);
+      touched = performance.now();
+    } catch {}
+  },
+  setQuietCompanion: (active, sceneId = "reading") => {
+    const nextActive = Boolean(active);
+    const nextScene = nextActive ? (String(sceneId || "reading").trim() || "reading") : "";
+    quietMode = nextActive;
+    quietScene = nextScene;
+    quietFxAt = 0;
+    touched = performance.now();
+    if (!her) return;
+    if (quietMode) {
+      sleeping = false;
+      walking = false;
+      clearDynamicStates();
+      if (mode === "climbed") mode = "float";
+      sittingOnLedge = true;
+      shadow.visible = false;
+      setPoseGoal({ x: 0, y: 0, rz: 0, ry: 0.04 });
+      her.setQuietScene?.(quietScene);
+      her.play(quietClipName(quietScene), { once: false, fade: 0.24 });
+    } else {
+      her.setQuietScene?.("");
+      sittingOnLedge = false;
+      shadow.visible = true;
+      setPoseGoal({ x: 0, y: 0, rz: 0, ry: 0.15 });
+      if (!dragging && !airborne && !hangingOnIsland && !upsideDown) {
+        her.play("idle", { once: false, fade: 0.24 });
+      }
+    }
+  },
+  cleanSweep: (durationMs = 2350) => {
+    if (!her) return;
+    sleeping = false;
+    sittingOnLedge = false;
+    walking = false;
+    if (mode === "climbed") mode = "float";
+    goal.ry = 0.06;
+    animating = true;
+    her.play("idle", { once: false, fade: 0.14 });
+    her.setCleanBroomVisible?.(true);
+    her.triggerHappyEyes?.(durationMs + 500);
+    cleanSweepUntil = performance.now() + Math.max(800, Number(durationMs) || 2350);
+    cleanFxAt = 0;
+    touched = performance.now();
+  },
+  cleanFinish: () => {
+    cleanSweepUntil = 0;
+    if (!her) return;
+    her.setCleanBroomVisible?.(false);
+    her.triggerHappyEyes?.(2800);
+    const clip = fresh(["cheer_short", "clap_short", "heart_short"]);
+    once(clip);
+    const hp = projectToScreen(her.head());
+    for (let i = 0; i < 4; i++) {
+      spawnFloater(hp.x + rand(-24, 24), Math.max(14, hp.y + rand(-8, 12)), i % 2 === 0 ? "✨" : "🌟", i % 2 === 0 ? "#45cfa6" : "#f2b838", 16);
+    }
+    touched = performance.now();
+  },
   setMood,
   talk,
   lookDir,
@@ -1856,6 +2119,9 @@ const loop = drawLoop((dt) => {
     : hangingOnIsland ? 1.04
     : upsideDown ? 1.06
     : skatingDir !== 0 ? 1.06
+    : (quietMode && quietScene === "work_desk" && !dragging && !airborne) ? 1.08
+    : fishingPhase ? 1.24
+    : orbitFishCount > 0 ? 1.16
     : (popping || oneShotPlaying) ? 1.06
     : Math.abs(tiltVal) > 0.22 ? 1.05
     : 1;
@@ -1874,7 +2140,9 @@ const loop = drawLoop((dt) => {
     const zeroBody = {
       spineLean: 0, spinePitch: 0, spineYaw: 0,
       armGrip: "", dangle: 0, dragDir: 0, kickPhase: 0,
-      tiltBalance: 0, tiltWall: 0, musicGroove: 0,
+      tiltBalance: 0, tiltWall: 0, musicGroove: 0, broomSweep: 0,
+      quietScene: "",
+      glassInteract: "", glassPulse: 0,
       skateDir: 0, skateAmt: 0, skatePhase: 0,
     };
     if (depthRunKind === "in") {
@@ -2096,6 +2364,27 @@ const loop = drawLoop((dt) => {
         moveY: 0.18 * s,
         eyeMode: s > 0.38 ? "happy" : "auto",
       });
+    } else if (now < cleanSweepUntil) {
+      if (now - cleanFxAt > 260) {
+        cleanFxAt = now;
+        const hp = projectToScreen(her.head());
+        spawnFloater(
+          hp.x + rand(-26, 26),
+          THREE.MathUtils.clamp(hp.y + rand(20, 62), 18, viewH - 18),
+          Math.random() < 0.6 ? "✨" : "🍃",
+          Math.random() < 0.55 ? "#45cfa6" : "#f2b838",
+          15,
+        );
+      }
+      her.setOverlay({
+        ...zeroBody,
+        broomSweep: 1.0,
+        tailSpeed: 2.35,
+        tailAmp: 1.45,
+        moveX: Math.sin(elapsed * 11.4) * 0.72,
+        moveY: Math.abs(Math.sin(elapsed * 11.4)) * 0.25,
+        eyeMode: "happy",
+      });
     } else if (now < shyShakeUntil) {
       const shake = Math.sin(elapsed * 22);
       her.setOverlay({
@@ -2133,6 +2422,71 @@ const loop = drawLoop((dt) => {
         ...zeroBody,
         headYaw: 0, headPitch: 0.24, headRoll: 0.14,
         moveX: 0, moveY: 0, eyeMode: "closed",
+      });
+    } else if (quietMode && quietScene && !walking && (mode === "float" || mode === "climbed")) {
+      // Cozy Silent Companion Mode driven by dedicated handcrafted Blender quiet_* loops!
+      const targetClip = quietClipName(quietScene);
+      if (her.playing !== targetClip && her.current?.loop !== THREE.LoopOnce) {
+        her.play(targetClip, { once: false, fade: 0.22 });
+      }
+      const nod = talkNod(now);
+      const clipT = her.current?.time || 0;
+      let qEye = "auto";
+      let qTailSpd = 0.72, qTailAmp = 0.72;
+      if (quietScene === "daydream") {
+        if (now - quietFxAt > 5600) {
+          quietFxAt = now;
+          const hp = projectToScreen(her.head());
+          spawnFloater(hp.x + 18, Math.max(14, hp.y - 8), Math.random() < 0.6 ? "☁️" : "✨", "#89b79f", 13);
+        }
+      } else if (quietScene === "music_swing") {
+        qEye = Math.sin(elapsed * 1.1) > 0.25 ? "happy" : "auto";
+        qTailSpd = 1.45;
+        qTailAmp = 1.15;
+        if (now - quietFxAt > 2500) {
+          quietFxAt = now;
+          const hp = projectToScreen(her.head());
+          const cols = ["#ff8aa8", "#e8a545", "#6bb38e", "#8fa8f5"];
+          spawnFloater(hp.x + rand(-18, 18), Math.max(12, hp.y - 6), Math.random() < 0.5 ? "♪" : "♫", cols[Math.floor(Math.random() * cols.length)], 14);
+        }
+      } else if (quietScene === "watch_video") {
+        qTailSpd = 0.95;
+      } else if (quietScene === "work_desk") {
+        // Warm smiling glance up at the owner during quiet_work's F062..F082 pause (2.06s..2.73s)!
+        qEye = (clipT >= 2.05 && clipT <= 2.75) ? "happy" : "auto";
+      } else if (quietScene === "night_nap") {
+        qEye = "closed";
+        qTailSpd = 0.42;
+        qTailAmp = 0.45;
+        if (now - quietFxAt > 3400) {
+          quietFxAt = now;
+          const hp = projectToScreen(her.head());
+          spawnFloater(hp.x + 14, Math.max(12, hp.y - 6), Math.random() < 0.5 ? "z" : "Z", "#8a98b5", 13);
+        }
+      }
+      if (quietScene === "night_nap") {
+        her.setNapBlanketVisible?.(napBlanketOn);
+      } else if (napBlanketOn) {
+        napBlanketOn = false;
+        her.setNapBlanketVisible?.(false);
+      }
+      if (glassInteract && now >= glassInteractUntil) {
+        glassInteract = "";
+        glassPalmAligned = false;
+      }
+      her.setOverlay({
+        ...zeroBody,
+        headYaw: nod?.yaw || 0,
+        headPitch: nod?.pitch || 0,
+        headRoll: nod?.roll || 0,
+        quietScene,
+        glassInteract,
+        glassPulse: glassPalmAligned ? 1 : 0,
+        tailSpeed: qTailSpd,
+        tailAmp: qTailAmp,
+        moveX: 0,
+        moveY: 0,
+        eyeMode: glassInteract === "gaze" ? "happy" : qEye,
       });
     } else {
       const m = M();
@@ -2191,6 +2545,14 @@ const loop = drawLoop((dt) => {
         : (grooveActive && Math.sin(elapsed * 1.52) > 0.35) ? "happy"
         : (mood === "happy" || mood === "excited") && now < emphasisUntil ? "happy"
         : "auto";
+      if (glassInteract && now >= glassInteractUntil) {
+        glassInteract = "";
+        glassPalmAligned = false;
+      }
+      if (!sleeping && !quietMode && napBlanketOn) {
+        napBlanketOn = false;
+        her.setNapBlanketVisible?.(false);
+      }
       her.setOverlay({
         ...zeroBody,
         headYaw: (idleGlance.yaw + Math.sin(elapsed * 0.8) * 0.03 + m.yaw * k) * baseFade + (nod?.yaw || 0) + tiltYaw,
@@ -2200,16 +2562,23 @@ const loop = drawLoop((dt) => {
         spinePitch: scrollSpinePitch - Math.abs(tiltBalance) * 0.10,
         tiltBalance,
         musicGroove,
+        glassInteract,
+        glassPulse: glassPalmAligned ? 1 : 0,
         tailSpeed: Math.abs(tiltBalance) > 0.25 ? 1.85 : tailHappy ? 1.95 : tailSleepy ? 0.55 : walking ? 1.35 : 1.0,
         tailAmp: Math.abs(tiltBalance) > 0.25 ? 1.35 : tailHappy ? 1.45 : tailSleepy ? 0.6 : 1.0,
         moveX: THREE.MathUtils.clamp((walking ? (goal.ry > 0 ? 0.55 : -0.55) : 0) + tiltMoveX, -1.3, 1.3),
         moveY: THREE.MathUtils.clamp(bounceVel * 0.45 + scrollMoveY, -1.0, 1.0),
-        eyeMode,
+        eyeMode: glassInteract ? "happy" : eyeMode,
       });
     }
 
-    her.setHandPropsVisible?.(!hangingOnIsland && slidingOnRamp === 0);
+    const quietPropNow = !fishingPhase && quietMode && quietScene && !dragging && !airborne && !hangingOnIsland &&
+      !upsideDown && slidingOnRamp === 0 && tiltSlidingDir === 0 && skatingDir === 0 &&
+      depthRunKind === "" && now >= cleanSweepUntil && (mode === "float" || mode === "climbed");
+    her.setQuietScene?.(quietPropNow ? quietScene : "");
+    her.setHandPropsVisible?.(!fishingPhase && !hangingOnIsland && slidingOnRamp === 0 && !quietPropNow);
     her.update(dt);
+    if (fishingPhase) reportRodTip(false);
     if (hangingOnIsland && !islandPivotCalibrated && her.playing === "island_hang" && her.bones.leftHand && her.bones.rightHand) {
       // Once crossfade completes (~0.25s), measure the exact scaled hand midpoint in holder-local Y so pendulum pivot is 100% locked!
       if (her.current && her.current.time > 0.22) {
@@ -2230,7 +2599,9 @@ const loop = drawLoop((dt) => {
   updateAndDrawFx(dt);
 }, () => {
   const active = animating || dragging || airborne || walking || slidingOnRamp !== 0 || tiltSlidingDir !== 0 ||
-    skatingDir !== 0 || hangingOnIsland || upsideDown || depthRunKind !== "" || musicPlaying ||
+    skatingDir !== 0 || hangingOnIsland || upsideDown || depthRunKind !== "" || musicPlaying || Boolean(glassInteract) ||
+    Boolean(fishingPhase) || orbitFishCount > 0 ||
+    performance.now() < cleanSweepUntil ||
     floaters.length > 0 || ripples.length > 0 || popping || mode === "peek" || mode === "hide_seek" ||
     Math.abs(swayAngle) > 0.004 || Math.abs(bounceY) > 0.004 || Math.abs(squash) > 0.004 ||
     scrollLookAmt > 0.02 || Math.abs(scrollImpulse) > 0.03 ||
@@ -2254,6 +2625,27 @@ applyPose();
 if (pendingInit) {
   enterMode(pendingInit.nextMode, pendingInit.nextEdge);
   pendingInit = null;
+}
+const initGlass = new URLSearchParams(location.search).get("glass") || "";
+if (initGlass) {
+  if (initGlass === "blanket") {
+    window.nookling.setQuietCompanion(true, "night_nap");
+    window.nookling.setNapBlanket(true);
+  } else {
+    startGlassInteract(initGlass, 60000);
+  }
+}
+const initFish = new URLSearchParams(location.search).get("fishDemo") || "";
+if (initFish) {
+  window.nookling.setOrbitFish([
+    { id: "goldfish_orange", bodyShape: "goldfish", colorPrimary: "#FF8C42", colorSecondary: "#FFE0B2", glowColor: "" },
+    { id: "moon_jelly", bodyShape: "jellyfish", colorPrimary: "#B49BFF", colorSecondary: "#7AE5FF", glowColor: "#C4A8FF" },
+    { id: "cloud_whale_calf", bodyShape: "whale_calf", colorPrimary: "#8EC8F8", colorSecondary: "#FFFFFF", glowColor: "#B8E1FF" },
+  ]);
+  if (initFish !== "orbit") {
+    const sampleFish = { id: "starlight_koi", emoji: "🌌", bodyShape: "koi", colorPrimary: "#5A4AE3", colorSecondary: "#FFD86B", glowColor: "#9D8CFF" };
+    applyFishingState(initFish, sampleFish);
+  }
 }
 app?.ready?.();
 ambientLife();
