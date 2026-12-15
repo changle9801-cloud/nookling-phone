@@ -125,12 +125,15 @@ class SettingsActivity : Activity() {
             put("edgeKnockEnabled", prefs.edgeKnockEnabled)
             put("shakeSummonEnabled", prefs.shakeSummonEnabled)
             put("idleWanderEnabled", prefs.idleWanderEnabled)
+            put("activityMode", prefs.activityMode)
             put("typingDodgeEnabled", prefs.typingDodgeEnabled)
+            put("typingDodgeMode", prefs.typingDodgeMode)
             put("gameInviteEnabled", prefs.gameInviteEnabled)
             put("screenMotionReactEnabled", prefs.screenMotionReactEnabled)
             put("dynamicIslandEnabled", prefs.dynamicIslandEnabled)
             put("islandMusicHangEnabled", prefs.islandMusicHangEnabled)
             put("islandPeekEnabled", prefs.islandPeekEnabled)
+            put("islandStayHangEnabled", prefs.islandStayHangEnabled)
             put("islandWidthDp", prefs.islandWidthDp)
             put("islandOffsetYDp", prefs.islandOffsetYDp)
             put(
@@ -388,8 +391,22 @@ class SettingsActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun setActivityMode(mode: String) = runOnUiThread {
+            prefs.activityMode = Prefs.normalizeActivityMode(mode)
+            notifyService()
+            pushState()
+        }
+
+        @JavascriptInterface
         fun setTypingDodge(enabled: Boolean) = runOnUiThread {
             prefs.typingDodgeEnabled = enabled
+            notifyService()
+            pushState()
+        }
+
+        @JavascriptInterface
+        fun setTypingDodgeMode(mode: String) = runOnUiThread {
+            prefs.typingDodgeMode = Prefs.normalizeTypingDodgeMode(mode)
             notifyService()
             pushState()
         }
@@ -425,6 +442,13 @@ class SettingsActivity : Activity() {
         @JavascriptInterface
         fun setIslandPeek(enabled: Boolean) = runOnUiThread {
             prefs.islandPeekEnabled = enabled
+            notifyService()
+            pushState()
+        }
+
+        @JavascriptInterface
+        fun setIslandStayHang(enabled: Boolean) = runOnUiThread {
+            prefs.islandStayHangEnabled = enabled
             notifyService()
             pushState()
         }

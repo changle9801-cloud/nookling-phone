@@ -1059,6 +1059,19 @@
             </div>
           </div>
         </div>
+
+        <div style="margin-top:13px;padding-top:11px;border-top:1px solid var(--line);">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+            <span style="font-size:13px;font-weight:700;">屏幕上怎么活动</span>
+            <span class="pill ok" id="activity-mode-pill">经典贴底</span>
+          </div>
+          <div class="seg c3" id="activity-mode-seg">
+            <button type="button" data-val="classic">🏠 经典贴底</button>
+            <button type="button" data-val="top_bar">🏃 顶部常驻</button>
+            <button type="button" data-val="free_roam">🦋 全屏自由</button>
+          </div>
+          <p class="card-sub" id="activity-mode-desc" style="margin:7px 0 0;">在屏幕底边与你画的隐形落脚线/滑梯间溜达（点她快捷按钮也可一键切换）。</p>
+        </div>
       </div>
 
       <!-- Core Card 2: SFX, Music Beat Groove, Haptics & Notification Knock -->
@@ -1240,6 +1253,10 @@
             <label class="toggle"><input type="checkbox" id="sw-island-music"><span class="slider"></span></label>
           </div>
           <div class="switch-row">
+            <div class="switch-info"><b>挂上灵动岛后一直挂着（不自动松手）</b><span>挂稳后不会过几十秒掉回底部，拖下来、连戳两下或摇晃手机才下来</span></div>
+            <label class="toggle"><input type="checkbox" id="sw-island-stay-hang"><span class="slider"></span></label>
+          </div>
+          <div class="switch-row">
             <div class="switch-info"><b>灵动岛秘密树洞</b><span>从岛下探头偷看 & 躲猫猫藏进岛里</span></div>
             <label class="toggle"><input type="checkbox" id="sw-island-peek"><span class="slider"></span></label>
           </div>
@@ -1363,8 +1380,17 @@
             <label class="toggle"><input type="checkbox" id="sw-idle-wander"><span class="slider"></span></label>
           </div>
           <div class="switch-row">
-            <div class="switch-info"><b>打字时自己让开</b><span>键盘弹出她就跑到上面坐着，收起再回来</span></div>
+            <div class="switch-info"><b>打字时自己让开</b><span>键盘弹出时自动靠边/上移，收起后再回来（顶部 / 键盘上沿 / 贴侧边可选）</span></div>
             <label class="toggle"><input type="checkbox" id="sw-typing-dodge"><span class="slider"></span></label>
+          </div>
+          <div id="typing-dodge-mode-box" style="padding:8px 0 10px;border-bottom:1px solid var(--line);">
+            <div style="font-size:12px;font-weight:700;color:var(--muted);margin-bottom:6px;">打字时靠在哪里</div>
+            <div class="seg c3" id="typing-dodge-seg">
+              <button type="button" data-val="top_corner">⬆️ 顶部角落</button>
+              <button type="button" data-val="keyboard_desk">⌨️ 键盘上方</button>
+              <button type="button" data-val="side_lean">📐 贴侧边靠</button>
+            </div>
+            <p class="card-sub" id="typing-dodge-desc" style="margin:6px 0 0;font-size:11.5px;">弹出键盘时跳到屏幕上方角落坐着，完全不挡输入框。</p>
           </div>
           <div class="switch-row">
             <div class="switch-info"><b>刷手机时偶尔邀你玩小游戏</b><span>不想玩不理她，11 秒自动收起</span></div>

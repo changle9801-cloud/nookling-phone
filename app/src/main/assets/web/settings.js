@@ -508,6 +508,24 @@ function renderPetAndCardAndPerms() {
   for (const el of $("mode-list").querySelectorAll(".mode-item")) {
     el.classList.toggle("on", el.dataset.mode === state.appearanceMode);
   }
+  const actMode = state.activityMode || "classic";
+  if ($("activity-mode-seg")) {
+    for (const b of $("activity-mode-seg").querySelectorAll("button")) {
+      b.classList.toggle("on", b.dataset.val === actMode);
+    }
+  }
+  const actPill = $("activity-mode-pill");
+  const actDesc = $("activity-mode-desc");
+  if (actPill) {
+    actPill.textContent = actMode === "top_bar" ? "顶部常驻跑" : actMode === "free_roam" ? "全屏自由逛" : "经典贴底";
+  }
+  if (actDesc) {
+    actDesc.textContent = actMode === "top_bar"
+      ? "一直待在状态栏 / 灵动岛下沿来回散步、小跑、坐着或挂岛，绝不挡下方刷屏（点她快捷按钮可一键切回）。"
+      : actMode === "free_roam"
+      ? "不用手动画落脚线，也能在整屏四边、角落与顶部间自由漫步和跳跃（停留点自动避开中间文字区）。"
+      : "在屏幕底边与你手画的隐形落脚线/滑梯间溜达（点她快捷按钮也可一键切去顶部或全屏逛）。";
+  }
   const es = state.entryStyle || "depth_run";
   if ($("entry-style-seg")) {
     for (const b of $("entry-style-seg").querySelectorAll("button")) {
@@ -534,11 +552,29 @@ function renderPetAndCardAndPerms() {
   $("sw-edge-knock").checked = state.edgeKnockEnabled !== false;
   $("sw-shake-summon").checked = Boolean(state.shakeSummonEnabled);
   $("sw-idle-wander").checked = state.idleWanderEnabled !== false;
-  $("sw-typing-dodge").checked = state.typingDodgeEnabled !== false;
+  const tdOn = state.typingDodgeEnabled !== false;
+  $("sw-typing-dodge").checked = tdOn;
+  const tdBox = $("typing-dodge-mode-box");
+  if (tdBox) tdBox.style.display = tdOn ? "block" : "none";
+  const tdMode = state.typingDodgeMode || "top_corner";
+  if ($("typing-dodge-seg")) {
+    for (const b of $("typing-dodge-seg").querySelectorAll("button")) {
+      b.classList.toggle("on", b.dataset.val === tdMode);
+    }
+  }
+  const tdDesc = $("typing-dodge-desc");
+  if (tdDesc) {
+    tdDesc.textContent = tdMode === "keyboard_desk"
+      ? "把软键盘顶边当小桌面，坐到输入框上方边角陪你打字（避开输入栏和发送键，横屏自动退边）。"
+      : tdMode === "side_lean"
+      ? "轻轻贴着屏幕左/右边缘靠墙看你打字，不挡顶部标题栏也不挡聊天记录。"
+      : "弹出键盘时跳到屏幕上方角落坐着，收起键盘后自动回来。";
+  }
   $("sw-game-invite").checked = state.gameInviteEnabled !== false;
   if ($("sw-screen-motion")) $("sw-screen-motion").checked = state.screenMotionReactEnabled !== false;
   if ($("sw-dynamic-island")) $("sw-dynamic-island").checked = state.dynamicIslandEnabled !== false;
   if ($("sw-island-music")) $("sw-island-music").checked = state.islandMusicHangEnabled !== false;
+  if ($("sw-island-stay-hang")) $("sw-island-stay-hang").checked = Boolean(state.islandStayHangEnabled);
   if ($("sw-island-peek")) $("sw-island-peek").checked = state.islandPeekEnabled !== false;
   const ip = $("island-status-pill");
   if (ip) {
@@ -772,6 +808,18 @@ $("mode-list").addEventListener("click", (e) => {
   toast("已切换出场方式");
 });
 
+$("activity-mode-seg")?.addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-val]");
+  if (!b) return;
+  const val = b.dataset.val;
+  app?.setActivityMode?.(val);
+  toast(
+    val === "top_bar" ? "已切到顶部常驻跑道：她会在屏幕上沿陪你跑动 🏃"
+    : val === "free_roam" ? "已切到整屏自由漫游：她会在全屏四边自由逛 🦋"
+    : "已切回经典贴底 / 落脚线模式 🏠"
+  );
+});
+
 $("interval-seg").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-val]");
   if (!b) return;
@@ -813,8 +861,19 @@ $("sw-idle-wander").onchange = (e) => {
 };
 $("sw-typing-dodge").onchange = (e) => {
   app?.setTypingDodge?.(e.target.checked);
-  toast(e.target.checked ? "你打字时她会跑到上面让开" : "打字时她会留在原地");
+  toast(e.target.checked ? "你打字时她会自动让开位置" : "打字时她会留在原地");
 };
+$("typing-dodge-seg")?.addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-val]");
+  if (!b) return;
+  const val = b.dataset.val;
+  app?.setTypingDodgeMode?.(val);
+  toast(
+    val === "keyboard_desk" ? "打字时她会坐到键盘上方边角陪你 ⌨️"
+    : val === "side_lean" ? "打字时她会贴着屏幕侧边靠墙看你 📐"
+    : "打字时她会跳到顶部角落坐着 ⬆️"
+  );
+});
 $("sw-game-invite").onchange = (e) => {
   app?.setGameInvite?.(e.target.checked);
   toast(e.target.checked ? "她偶尔会在角落邀你玩小游戏 🎮" : "已关闭主动邀约玩小游戏");
@@ -835,6 +894,12 @@ if ($("sw-island-music")) {
   $("sw-island-music").onchange = (e) => {
     app?.setIslandMusicHang?.(e.target.checked);
     toast(e.target.checked ? "听歌时她会自动跳上灵动岛打拍子 🎵" : "已关闭听歌自动挂岛");
+  };
+}
+if ($("sw-island-stay-hang")) {
+  $("sw-island-stay-hang").onchange = (e) => {
+    app?.setIslandStayHang?.(e.target.checked);
+    toast(e.target.checked ? "挂上灵动岛后会一直稳稳挂着，不自动掉下来 🐒" : "挂岛一段时间后会自己跳下来活动");
   };
 }
 if ($("sw-island-peek")) {

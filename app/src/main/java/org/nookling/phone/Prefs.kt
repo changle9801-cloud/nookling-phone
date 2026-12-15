@@ -68,10 +68,25 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("idle_wander_enabled", true)
         set(v) = sp.edit().putBoolean("idle_wander_enabled", v).apply()
 
+    /**
+     * Screen activity mode:
+     * - "classic": bottom floor + user-drawn ledges/slides (original behavior)
+     * - "top_bar": lives along an invisible top rail under the status bar / Dynamic Island (walk, jog, sit, or hang)
+     * - "free_roam": wanders and hops freely across all four screen edges & corners without needing drawn ledges
+     */
+    var activityMode: String
+        get() = normalizeActivityMode(sp.getString("activity_mode", ACTIVITY_CLASSIC))
+        set(v) = sp.edit().putString("activity_mode", normalizeActivityMode(v)).apply()
+
     /** She makes way when the soft keyboard opens, and comes back when it closes. */
     var typingDodgeEnabled: Boolean
         get() = sp.getBoolean("typing_dodge", true)
         set(v) = sp.edit().putBoolean("typing_dodge", v).apply()
+
+    /** Where she rests while the soft keyboard is up: "top_corner" | "keyboard_desk" | "side_lean". */
+    var typingDodgeMode: String
+        get() = normalizeTypingDodgeMode(sp.getString("typing_dodge_mode", TYPING_TOP_CORNER))
+        set(v) = sp.edit().putString("typing_dodge_mode", normalizeTypingDodgeMode(v)).apply()
 
     /** Opt-in: allow occasional visual-grounding look when screen stays idle so she can sit on chat boxes / point at posts. */
     var autoScreenInteractEnabled: Boolean
@@ -265,6 +280,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("island_peek_enabled", true)
         set(v) = sp.edit().putBoolean("island_peek_enabled", v).apply()
 
+    /** Stay hanging indefinitely on the Dynamic Island without getting tired and auto-dropping to the bottom. */
+    var islandStayHangEnabled: Boolean
+        get() = sp.getBoolean("island_stay_hang", false)
+        set(v) = sp.edit().putBoolean("island_stay_hang", v).apply()
+
     /** Fine-tunable Dynamic Island capsule width (dp) when not expanded by music (default 126dp). */
     var islandWidthDp: Int
         get() = sp.getInt("island_width_dp", 126).coerceIn(84, 210)
@@ -426,6 +446,24 @@ class Prefs(context: Context) {
         const val MODE_OCCASIONAL = "occasional"
         const val MODE_HIDDEN = "hidden"
         const val MODE_ALWAYS = "always"
+
+        const val ACTIVITY_CLASSIC = "classic"
+        const val ACTIVITY_TOP_BAR = "top_bar"
+        const val ACTIVITY_FREE_ROAM = "free_roam"
+
+        fun normalizeActivityMode(raw: String?): String = when (raw) {
+            ACTIVITY_TOP_BAR, ACTIVITY_FREE_ROAM -> raw
+            else -> ACTIVITY_CLASSIC
+        }
+
+        const val TYPING_TOP_CORNER = "top_corner"
+        const val TYPING_KEYBOARD_DESK = "keyboard_desk"
+        const val TYPING_SIDE_LEAN = "side_lean"
+
+        fun normalizeTypingDodgeMode(raw: String?): String = when (raw) {
+            TYPING_KEYBOARD_DESK, TYPING_SIDE_LEAN -> raw
+            else -> TYPING_TOP_CORNER
+        }
 
         const val ENTRY_DEPTH_RUN = "depth_run"
         const val ENTRY_MIX = "mix"

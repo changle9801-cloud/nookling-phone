@@ -150,7 +150,10 @@ let depthRunFrozen = false;
 let sleeping = false;
 let sittingOnLedge = false;
 let airborne = false; // let go of in mid-air: falling (the app moves the window)
-let walking = false; // strolling along the bottom or an invisible ledge (the app moves the window)
+let walking = false; // strolling or jogging along the bottom, top rail, or across the screen
+let walkPace = 1.0; // 1.0 normal stroll, ~1.5 lively jog/run
+let walkFxAt = 0;
+let sideLeanDir = 0; // -1 leaning against left screen edge, +1 leaning against right screen edge
 let slidingOnRamp = 0; // -1 sliding down-left, +1 sliding down-right along an invisible sloped slide
 let slideSparkAt = 0;
 let musicPlaying = false;
@@ -711,6 +714,8 @@ function clearDynamicStates() {
   scrollLookDir = 0;
   scrollLookAmt = 0;
   scrollLookHoldUntil = 0;
+  walkPace = 1.0;
+  sideLeanDir = 0;
 }
 
 function enterMode(nextMode, nextEdge) {
@@ -1191,24 +1196,53 @@ function land(impact) {
   else her.play(restPoseName(), { once: false, fade: 0.25 });
 }
 
-// Strolling: the app moves the window along the bottom; she turns that way and walks on the spot.
-function walk(dir) {
+// Strolling / jogging: the app moves the window; she turns that way and walks or runs on the spot.
+function walk(dir, pace = 1.0) {
   if (!her || dragging || airborne || hangingOnIsland) return;
   clearDynamicStates();
   walking = true;
+  walkPace = THREE.MathUtils.clamp(Number(pace) || 1.0, 0.85, 1.85);
+  walkFxAt = 0;
   sleeping = false;
   sittingOnLedge = false;
-  setPoseGoal({ ...goal, ry: (dir > 0 ? 1 : -1) * 1.15 });
-  her.play("walk", { once: false, fade: 0.3 });
+  shadow.visible = true;
+  setPoseGoal({ x: 0, y: 0, rz: 0, ry: (dir > 0 ? 1 : -1) * 1.15 });
+  her.play("walk", { once: false, fade: walkPace > 1.25 ? 0.16 : 0.3 });
 }
 
 function walkEnd() {
   if (!walking) return;
   walking = false;
+  walkPace = 1.0;
   setPoseGoal({ ...goal, ry: 0.15 });
   if (!her || dragging || hangingOnIsland) return;
   if (Math.random() < 0.55) once(fresh(["look_a", "look_b", "wait"]));
   else her.play("idle", { once: false, fade: 0.35 });
+}
+
+// Gently leaning her shoulder against the left (-1) or right (+1) screen border while watching the user.
+function leanSide(side) {
+  if (!her || dragging || airborne || hangingOnIsland) return;
+  clearDynamicStates();
+  const s = Number(side) < 0 ? -1 : 1;
+  sideLeanDir = s;
+  walking = false;
+  sleeping = false;
+  sittingOnLedge = false;
+  shadow.visible = false;
+  touched = performance.now();
+  setPoseGoal({ x: s * 0.08, y: 0, rz: 0, ry: -s * 0.34 });
+  her.play("idle", { once: false, fade: 0.28 });
+  const hp = projectToScreen(her.head());
+  spawnFloater(hp.x - s * 10, Math.max(14, hp.y - 4), "✨", "#c67d4b", 12);
+}
+
+function clearSideLean() {
+  if (!sideLeanDir) return;
+  sideLeanDir = 0;
+  shadow.visible = true;
+  touched = performance.now();
+  setPoseGoal({ x: 0, y: 0, rz: 0, ry: 0.15 });
 }
 
 // Perched on top of a chat box or UI card edge found via visual grounding.
@@ -1443,29 +1477,38 @@ document.addEventListener("contextmenu", (e) => {
 // she asks the app to stroll along the bottom of the screen (it says no when she is not standing there).
 
 function free() {
-  return her && !quietMode && !dragging && !airborne && !walking && !slidingOnRamp && !tiltSlidingDir && !skatingDir &&
-    !hangingOnIsland && !upsideDown && !sleeping && !sittingOnLedge &&
+  return her && !quietMode && !fishingPhase && !dragging && !airborne && !walking && !slidingOnRamp && !tiltSlidingDir && !skatingDir &&
+    !hangingOnIsland && !upsideDown && !sleeping && !sittingOnLedge && !sideLeanDir &&
     Math.abs(tiltVal) < 0.16 && scrollLookAmt < 0.05 &&
     (mode === "float" || mode === "climbed") && her.current?.loop !== THREE.LoopOnce &&
     performance.now() - lastPoke > 5000;
 }
 
+// Even while sitting on a ledge or leaning against a screen edge, she can decide to get up and roam again!
+function canStrollNow() {
+  return her && !quietMode && !fishingPhase && !dragging && !airborne && !walking && !slidingOnRamp && !tiltSlidingDir && !skatingDir &&
+    !hangingOnIsland && !upsideDown && !sleeping &&
+    Math.abs(tiltVal) < 0.16 && scrollLookAmt < 0.05 &&
+    (mode === "float" || mode === "climbed") &&
+    performance.now() - lastPoke > 5000;
+}
+
 async function ambientLife() {
   let nextBig = performance.now() + rand(45, 90) * 1000;
-  let nextStroll = performance.now() + rand(20, 40) * 1000;
+  let nextStroll = performance.now() + rand(14, 28) * 1000;
   for (;;) {
-    await sleep(rand(6, 13) * 1000);
-    if (!free()) continue;
+    await sleep(rand(6, 12) * 1000);
     const now = performance.now();
     const m = M();
+    if (now > nextStroll && isStandingMode() && canStrollNow()) {
+      nextStroll = now + rand(20, 44) * 1000 * m.stroll;
+      app?.wantStroll?.();
+      continue;
+    }
+    if (!free()) continue;
     // Sleepy and low on energy: now and then she sits down and dozes off (she wakes by herself later).
     if (m.doze && energy < 0.5 && isStandingMode() && Math.random() < 0.25) {
       performAction("sit_rest");
-      continue;
-    }
-    if (now > nextStroll && isStandingMode()) {
-      nextStroll = now + rand(25, 60) * 1000 * m.stroll;
-      app?.wantStroll?.();
       continue;
     }
     if (now > nextBig) {
@@ -1904,6 +1947,8 @@ window.nookling = {
   land,
   walk,
   walkEnd,
+  leanSide,
+  clearSideLean,
   sitOnSpot,
   pointAt,
   clearLedge,
@@ -2104,7 +2149,8 @@ const loop = drawLoop((dt) => {
       : depthRunKind === "out" ? 1.92
       : hangingOnIsland
       ? (islandMusicGroove || musicPlaying ? 1.24 : 1.0)
-      : (walking || dragging || airborne || slidingOnRamp || tiltSlidingDir || skatingDir || upsideDown ? 1 : M().speed * (0.94 + energy * 0.1));
+      : walking ? walkPace
+      : (dragging || airborne || slidingOnRamp || tiltSlidingDir || skatingDir || upsideDown ? 1 : M().speed * (0.94 + energy * 0.1));
   }
   bounceVel += (-bounceY * 65 - bounceVel * 10) * dt;
   bounceY += bounceVel * dt;
@@ -2553,20 +2599,30 @@ const loop = drawLoop((dt) => {
         napBlanketOn = false;
         her.setNapBlanketVisible?.(false);
       }
+      const runLeanForward = walking && walkPace > 1.22 ? -0.12 * Math.min(1, (walkPace - 1.0) / 0.65) : 0;
+      const sideWallLean = sideLeanDir !== 0 && !walking && !sittingOnLedge ? -sideLeanDir * 0.21 : 0;
+      const sideWallYaw = sideLeanDir !== 0 && !walking && !sittingOnLedge ? -sideLeanDir * 0.18 : 0;
+      const sideWallHeadRoll = sideLeanDir !== 0 && !walking && !sittingOnLedge ? -sideLeanDir * 0.10 : 0;
+      if (walking && walkPace > 1.28 && now - walkFxAt > 300) {
+        walkFxAt = now;
+        const footP = projectToScreen(new THREE.Vector3(0, 0.08, 0));
+        const trailX = footP.x - (goal.ry >= 0 ? 12 : -12);
+        spawnFloater(trailX, Math.min(window.innerHeight - 10, footP.y), "✦", "#e5b27a", 10);
+      }
       her.setOverlay({
         ...zeroBody,
-        headYaw: (idleGlance.yaw + Math.sin(elapsed * 0.8) * 0.03 + m.yaw * k) * baseFade + (nod?.yaw || 0) + tiltYaw,
+        headYaw: (idleGlance.yaw + Math.sin(elapsed * 0.8) * 0.03 + m.yaw * k) * baseFade + (nod?.yaw || 0) + tiltYaw + sideWallYaw,
         headPitch: (idleGlance.pitch + Math.sin(elapsed * 1.3) * 0.02 + m.pitch * k + droop) * baseFade + (nod?.pitch || 0) + scrollPitch,
-        headRoll: (idleGlance.roll + m.roll * k) * baseFade + (nod?.roll || 0) + tiltRoll,
-        spineLean: tiltLean,
-        spinePitch: scrollSpinePitch - Math.abs(tiltBalance) * 0.10,
+        headRoll: (idleGlance.roll + m.roll * k) * baseFade + (nod?.roll || 0) + tiltRoll + sideWallHeadRoll,
+        spineLean: tiltLean + sideWallLean,
+        spinePitch: scrollSpinePitch - Math.abs(tiltBalance) * 0.10 + runLeanForward,
         tiltBalance,
         musicGroove,
         glassInteract,
         glassPulse: glassPalmAligned ? 1 : 0,
-        tailSpeed: Math.abs(tiltBalance) > 0.25 ? 1.85 : tailHappy ? 1.95 : tailSleepy ? 0.55 : walking ? 1.35 : 1.0,
-        tailAmp: Math.abs(tiltBalance) > 0.25 ? 1.35 : tailHappy ? 1.45 : tailSleepy ? 0.6 : 1.0,
-        moveX: THREE.MathUtils.clamp((walking ? (goal.ry > 0 ? 0.55 : -0.55) : 0) + tiltMoveX, -1.3, 1.3),
+        tailSpeed: Math.abs(tiltBalance) > 0.25 ? 1.85 : (walking && walkPace > 1.25) ? 2.1 : tailHappy ? 1.95 : tailSleepy ? 0.55 : walking ? 1.35 : 1.0,
+        tailAmp: Math.abs(tiltBalance) > 0.25 ? 1.35 : (walking && walkPace > 1.25) ? 1.45 : tailHappy ? 1.45 : tailSleepy ? 0.6 : 1.0,
+        moveX: THREE.MathUtils.clamp((walking ? (goal.ry > 0 ? 0.55 : -0.55) * walkPace : 0) + tiltMoveX, -1.3, 1.3),
         moveY: THREE.MathUtils.clamp(bounceVel * 0.45 + scrollMoveY, -1.0, 1.0),
         eyeMode: glassInteract ? "happy" : eyeMode,
       });
@@ -2646,6 +2702,16 @@ if (initFish) {
     const sampleFish = { id: "starlight_koi", emoji: "🌌", bodyShape: "koi", colorPrimary: "#5A4AE3", colorSecondary: "#FFD86B", glowColor: "#9D8CFF" };
     applyFishingState(initFish, sampleFish);
   }
+}
+const initDemoPose = new URLSearchParams(location.search).get("demoPose") || "";
+if (initDemoPose === "run") {
+  window.nookling.walk(1, 1.55);
+} else if (initDemoPose === "lean_left") {
+  window.nookling.leanSide(-1);
+} else if (initDemoPose === "lean_right") {
+  window.nookling.leanSide(1);
+} else if (initDemoPose === "sit") {
+  window.nookling.sitOnSpot();
 }
 app?.ready?.();
 ambientLife();

@@ -94,6 +94,8 @@ class PetService : Service(), DragFrame.Listener {
         const val EXTRA_FOCUS_MINUTES = "focus_minutes"
 
         private const val TYPING_LEDGE_ID = "typing"
+        private const val TOP_RAIL_LEDGE_ID = "__top_rail__"
+        private const val ROAM_PERCH_LEDGE_ID = "__roam_perch__"
         private const val TYPING_GUARD_MS = 700L
         private const val FOOT_Y_FRAC = 0.875f
         private const val SLIDE_Y_FRAC = 0.68f
@@ -359,21 +361,29 @@ class PetService : Service(), DragFrame.Listener {
     private var roamTargetX = 0f
     private var roamTargetY = 0f
     private var roamSpeed = 0f
-    private var roamAction = "" // "sit_on" | "point_at" | "walk_to"
+    private var roamAction = "" // "sit_on" | "point_at" | "walk_to" | "free_roam"
     private var roamPointSide = 1
     private var roamSay = ""
     private var roamStartAppPkg = ""
+    private var roamPerchLedge: ScreenLedge? = null
+    private var roamLeanSide = 0 // -1 left wall, +1 right wall, 0 none
+    private var lastAppliedActivityMode = ""
+    private var pendingActivityModeReact = false
+    private var lastManualDownDragAt = 0L
+    private var islandHungManually = false
     private var perchedOnLedge = false
 
     // Her body on the screen: let go of in mid-air she falls to the bottom, lands, may slide a little; now and then
     // she strolls along the bottom. One frame callback moves the window for all of it.
     private val choreographer: Choreographer = Choreographer.getInstance()
 
-    // Out of the way while the owner types: she leaps onto a ledge of her own near the top, and back afterwards.
+    // Out of the way while the owner types: she leaps onto a ledge of her own near the top, keyboard corner, or side edge, and back afterwards.
     private var keyboard: KeyboardWatch? = null
     private var keyboardPx = 0
     private var typingLedge: ScreenLedge? = null
     private var typingHome: Pair<Int, Int>? = null // where she was before she made way
+    private var typingRoamPerchBackup: ScreenLedge? = null
+    private var typingLeanSide = 0 // -1 left edge, +1 right edge, 0 sit
     private var typingSat = false
     private var typingTucked = false // no room above the keyboard: she left the screen instead
     private var lastTypingSayAt = 0L
@@ -439,7 +449,13 @@ class PetService : Service(), DragFrame.Listener {
     private var sentEnergy = -1f
     private var moodToShowAt = 0L
 
-    private val reshow = Runnable { applyWindowVisibility() }
+    private val reshow = Runnable {
+        applyWindowVisibility()
+        if (pendingActivityModeReact && !appInFront && screenOn && !sensitiveHidden) {
+            pendingActivityModeReact = false
+            main.postDelayed({ reactToActivityModeChange(say = true) }, 220L)
+        }
+    }
     private val autoRetreat = Runnable {
         if (petStage == "peek" && chatOverlay?.isOpen != true && quickReply?.isOpen != true) {
             startRetreat()
@@ -481,6 +497,7 @@ class PetService : Service(), DragFrame.Listener {
         super.onCreate()
         current = this
         prefs = Prefs(this)
+        lastAppliedActivityMode = prefs.activityMode
         PermissionRestore.run(this)
         SoundFx.warmUp(this)
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
@@ -507,6 +524,7 @@ class PetService : Service(), DragFrame.Listener {
             onEye = { triggerEyeLook() },
             onChat = { openChatOverlay() },
             onQuiet = { openQuietCompanionSheet() },
+            onActivityMode = { cycleActivityModeQuickly() },
             onGame = { openMiniGameHub() },
             onFish = {
                 if (fishingActive) stopFishing(notifyJs = true, sayBye = true)
@@ -1084,8 +1102,19 @@ class PetService : Service(), DragFrame.Listener {
                 lastAutoFishingAt = nowUptime
                 startHighLedgeFishing(autoIdle = true)
                 return
-            } else if (prefs.idleWanderEnabled && idleMs >= 55_000L && Random.nextFloat() < 0.42f) {
-                onStrollWish()
+            } else if (prefs.idleWanderEnabled) {
+                val actMode = prefs.activityMode
+                val wanderDelay = when (actMode) {
+                    Prefs.ACTIVITY_TOP_BAR, Prefs.ACTIVITY_FREE_ROAM -> 18_000L
+                    else -> 55_000L
+                }
+                val wanderProb = when (actMode) {
+                    Prefs.ACTIVITY_TOP_BAR, Prefs.ACTIVITY_FREE_ROAM -> 0.58f
+                    else -> 0.42f
+                }
+                if (idleMs >= wanderDelay && Random.nextFloat() < wanderProb) {
+                    onStrollWish()
+                }
             }
         }
 
@@ -1234,6 +1263,12 @@ class PetService : Service(), DragFrame.Listener {
     private fun applySettingsChange() {
         scheduleNextAutonomous()
         scheduleNextWatch()
+        val curActivity = prefs.activityMode
+        val activityChanged = lastAppliedActivityMode.isNotBlank() && lastAppliedActivityMode != curActivity
+        lastAppliedActivityMode = curActivity
+        if (curActivity != Prefs.ACTIVITY_FREE_ROAM) {
+            roamPerchLedge = null
+        }
         refreshActiveLedges()
         when (prefs.appearanceMode) {
             Prefs.MODE_ALWAYS -> if (prefs.shown) enterFloatMode()
@@ -1257,10 +1292,138 @@ class PetService : Service(), DragFrame.Listener {
         }
         if (!prefs.dynamicIslandEnabled && hangingOnIsland) {
             dropFromDynamicIsland("settings")
+        } else if (hangingOnIsland) {
+            main.removeCallbacks(autoDropFromIsland)
+            if (!shouldNeverAutoDropIsland()) {
+                val hangMs = if (islandMusicMode) 58_000L else Random.nextLong(26_000L, 42_000L)
+                main.postDelayed(autoDropFromIsland, hangMs)
+            }
+        }
+        if (activityChanged) {
+            if (appInFront || !screenOn || sensitiveHidden) {
+                pendingActivityModeReact = true
+            } else {
+                reactToActivityModeChange(say = true)
+            }
         }
         syncMotionSensor()
         updateNote()
         if (prefs.typingDodgeEnabled) keepClearOfTyping() else onTypingOver()
+    }
+
+    private fun cycleActivityModeQuickly() {
+        val next = when (prefs.activityMode) {
+            Prefs.ACTIVITY_CLASSIC -> Prefs.ACTIVITY_TOP_BAR
+            Prefs.ACTIVITY_TOP_BAR -> Prefs.ACTIVITY_FREE_ROAM
+            else -> Prefs.ACTIVITY_CLASSIC
+        }
+        prefs.activityMode = next
+        lastAppliedActivityMode = next
+        lastActivityAt = SystemClock.uptimeMillis()
+        if (next != Prefs.ACTIVITY_FREE_ROAM) roamPerchLedge = null
+        refreshActiveLedges()
+        Haptics.gameTap(this)
+        SoundFx.pop(this)
+        reactToActivityModeChange(say = true)
+    }
+
+    private fun reactToActivityModeChange(say: Boolean) {
+        if (appInFront || !screenOn || sensitiveHidden || dragging || fishingActive || prefs.quietCompanionActive) return
+        if (petStage == "hidden") {
+            if (prefs.appearanceMode == Prefs.MODE_HIDDEN) return
+            enterFloatMode()
+        }
+        if (petStage != "float") return
+        refreshActiveLedges()
+        when (prefs.activityMode) {
+            Prefs.ACTIVITY_TOP_BAR -> {
+                lastManualDownDragAt = 0L
+                if (hangingOnIsland) {
+                    main.removeCallbacks(autoDropFromIsland)
+                    if (say) showBubbleText("我就继续挂在上面陪你啦，不会自己掉下去的✨", 2800L)
+                } else {
+                    hopOntoTopRail(say = say)
+                }
+            }
+            Prefs.ACTIVITY_FREE_ROAM -> {
+                if (hangingOnIsland) {
+                    dropFromDynamicIsland("settings")
+                }
+                if (say) showBubbleText("整屏自由漫游开启！我到处逛逛去~", 2800L)
+                main.postDelayed({
+                    if (petStage == "float" && !dragging && !falling && !walking && !roaming && !hangingOnIsland && prefs.activityMode == Prefs.ACTIVITY_FREE_ROAM) {
+                        onStrollWish()
+                    }
+                }, 480L)
+            }
+            else -> {
+                roamPerchLedge = null
+                refreshActiveLedges()
+                if (hangingOnIsland && !prefs.islandStayHangEnabled) {
+                    dropFromDynamicIsland("manual")
+                } else if (isVirtualLedge(standingLedge?.id)) {
+                    standingLedge = null
+                    web?.evaluateJavascript("window.nookling&&window.nookling.clearSideLean&&window.nookling.clearSideLean()", null)
+                    ensureGrounded()
+                }
+                if (say) showBubbleText("好嘞，切回经典贴底模式啦~", 2400L)
+            }
+        }
+    }
+
+    private fun isVirtualLedge(id: String?): Boolean =
+        id == TYPING_LEDGE_ID || id == TOP_RAIL_LEDGE_ID || id == ROAM_PERCH_LEDGE_ID
+
+    private fun shouldNeverAutoDropIsland(): Boolean =
+        prefs.islandStayHangEnabled || (prefs.activityMode == Prefs.ACTIVITY_TOP_BAR && islandHungManually)
+
+    private fun buildTopRailLedge(a: Rect, p: WindowManager.LayoutParams): ScreenLedge {
+        val spec = currentIslandSpec()
+        val islandClearTop = if (spec != null && spec.pillRect.bottom > a.top) {
+            (spec.pillRect.bottom - dp(4)).coerceAtMost(a.top + dp(34))
+        } else {
+            a.top + dp(4)
+        }
+        val winY = islandClearTop.coerceAtLeast(a.top + dp(4)).coerceIn(a.top, floorY(p))
+        val feetY = winY + p.height * FOOT_Y_FRAC
+        val ny = ((feetY - a.top) / a.height().coerceAtLeast(1).toFloat()).coerceIn(0.06f, 0.36f)
+        return ScreenLedge(TOP_RAIL_LEDGE_ID, 0.03f, ny, 0.97f, ny)
+    }
+
+    private fun buildLocalRoamPerch(a: Rect, feetX: Float, feetY: Float, wideTop: Boolean = false): ScreenLedge {
+        val ny = ((feetY - a.top) / a.height().coerceAtLeast(1).toFloat()).coerceIn(0.06f, 0.92f)
+        if (wideTop) {
+            return ScreenLedge(ROAM_PERCH_LEDGE_ID, 0.03f, ny, 0.97f, ny)
+        }
+        val cx = ((feetX - a.left) / a.width().coerceAtLeast(1).toFloat()).coerceIn(0.08f, 0.92f)
+        val halfSpan = 0.14f
+        val x1 = (cx - halfSpan).coerceIn(0.02f, 0.78f)
+        val x2 = (cx + halfSpan).coerceIn(x1 + 0.16f, 0.98f)
+        return ScreenLedge(ROAM_PERCH_LEDGE_ID, x1, ny, x2, ny)
+    }
+
+    fun hopOntoTopRail(say: Boolean = false): Boolean {
+        if (petStage != "float" || dragging || falling || slidingRamp != null || hangingOnIsland || tiltSlideDir != 0) return false
+        if (!screenOn || appInFront || sensitiveHidden) return false
+        val p = params ?: return false
+        val a = area()
+        refreshActiveLedges()
+        val rail = activeLedges.firstOrNull { it.id == TOP_RAIL_LEDGE_ID } ?: buildTopRailLedge(a, p)
+        val pad = maxOf(dp(24).toFloat(), p.width * 0.55f)
+        val minTx = (rail.px1(a) + pad).coerceAtLeast(a.left + p.width * 0.5f)
+        val maxTx = (rail.px2(a) - pad).coerceAtMost(a.right - p.width * 0.5f).coerceAtLeast(minTx)
+        val curCx = p.x + p.width * 0.5f
+        val tx = if (abs(curCx - a.centerX()) < a.width() * 0.2f) {
+            if (Random.nextBoolean()) minTx + (maxTx - minTx) * 0.12f else maxTx - (maxTx - minTx) * 0.12f
+        } else {
+            curCx.coerceIn(minTx, maxTx)
+        }
+        val ty = rail.surfaceYAt(tx, a)
+        leapTo(tx, ty)
+        if (say) {
+            showBubbleText(listOf("嗖——我去屏幕上面待着跑两步，不挡你看屏✨", "跳到顶部跑道啦！我在上面陪你~").random(), 2800L)
+        }
+        return true
     }
 
     // ---- Peek / Climb / Float / Depth-Run / Hide / Summon transitions ----
@@ -1305,13 +1468,28 @@ class PetService : Service(), DragFrame.Listener {
             clamp(it)
             val feetX = it.x + it.width * 0.5f
             val feetY = it.y + it.height * FOOT_Y_FRAC
+            val topRail = if (prefs.activityMode == Prefs.ACTIVITY_TOP_BAR) {
+                activeLedges.firstOrNull { l -> l.id == TOP_RAIL_LEDGE_ID }
+            } else null
             val savedLedge = findFlatLedgeNearFeet(feetX, feetY, a, dp(18).toFloat())
-            if (savedLedge != null) {
-                standingLedge = savedLedge
-                it.y = (savedLedge.surfaceYAt(feetX, a) - it.height * FOOT_Y_FRAC).roundToInt().coerceIn(a.top, floorY(it))
-            } else {
-                standingLedge = null
-                it.y = floorY(it)
+            when {
+                topRail != null && (savedLedge == null || savedLedge.id == TOP_RAIL_LEDGE_ID) -> {
+                    standingLedge = topRail
+                    it.y = (topRail.surfaceYAt(feetX, a) - it.height * FOOT_Y_FRAC).roundToInt().coerceIn(a.top, floorY(it))
+                }
+                savedLedge != null -> {
+                    standingLedge = savedLedge
+                    it.y = (savedLedge.surfaceYAt(feetX, a) - it.height * FOOT_Y_FRAC).roundToInt().coerceIn(a.top, floorY(it))
+                }
+                prefs.activityMode == Prefs.ACTIVITY_FREE_ROAM && it.y < floorY(it) - dp(20) -> {
+                    roamPerchLedge = buildLocalRoamPerch(a, feetX, feetY, wideTop = it.y <= a.top + dp(38))
+                    refreshActiveLedges()
+                    standingLedge = roamPerchLedge
+                }
+                else -> {
+                    standingLedge = null
+                    it.y = floorY(it)
+                }
             }
             updateLayout()
         }
@@ -1718,13 +1896,28 @@ class PetService : Service(), DragFrame.Listener {
             clamp(it)
             val feetX = it.x + it.width * 0.5f
             val feetY = it.y + it.height * FOOT_Y_FRAC
+            val topRail = if (prefs.activityMode == Prefs.ACTIVITY_TOP_BAR) {
+                activeLedges.firstOrNull { l -> l.id == TOP_RAIL_LEDGE_ID }
+            } else null
             val savedLedge = findFlatLedgeNearFeet(feetX, feetY, a, dp(18).toFloat())
-            if (savedLedge != null) {
-                standingLedge = savedLedge
-                it.y = (savedLedge.surfaceYAt(feetX, a) - it.height * FOOT_Y_FRAC).roundToInt().coerceIn(a.top, floorY(it))
-            } else {
-                standingLedge = null
-                it.y = floorY(it) // she stands on the bottom of the screen when not on a ledge
+            when {
+                topRail != null && (savedLedge == null || savedLedge.id == TOP_RAIL_LEDGE_ID) -> {
+                    standingLedge = topRail
+                    it.y = (topRail.surfaceYAt(feetX, a) - it.height * FOOT_Y_FRAC).roundToInt().coerceIn(a.top, floorY(it))
+                }
+                savedLedge != null -> {
+                    standingLedge = savedLedge
+                    it.y = (savedLedge.surfaceYAt(feetX, a) - it.height * FOOT_Y_FRAC).roundToInt().coerceIn(a.top, floorY(it))
+                }
+                prefs.activityMode == Prefs.ACTIVITY_FREE_ROAM && it.y < floorY(it) - dp(20) -> {
+                    roamPerchLedge = buildLocalRoamPerch(a, feetX, feetY, wideTop = it.y <= a.top + dp(38))
+                    refreshActiveLedges()
+                    standingLedge = roamPerchLedge
+                }
+                else -> {
+                    standingLedge = null
+                    it.y = floorY(it) // she stands on the bottom of the screen when not on a ledge
+                }
             }
             updateLayout()
         }
@@ -1814,7 +2007,13 @@ class PetService : Service(), DragFrame.Listener {
 
     private fun refreshActiveLedges(knownPkg: String? = null) {
         val pkg = knownPkg ?: AppTracker.currentApp(this, prefs)?.packageName ?: lastSeenAppPkg
-        activeLedges = LedgeStore.activeForApp(prefs, pkg) + listOfNotNull(typingLedge)
+        val p = params
+        val a = area()
+        val topRail = if (p != null && prefs.activityMode == Prefs.ACTIVITY_TOP_BAR) {
+            buildTopRailLedge(a, p)
+        } else null
+        val roamPerch = if (prefs.activityMode == Prefs.ACTIVITY_FREE_ROAM) roamPerchLedge else null
+        activeLedges = LedgeStore.activeForApp(prefs, pkg) + listOfNotNull(topRail, roamPerch, typingLedge)
     }
 
     private fun findFlatLedgeNearFeet(feetX: Float, feetY: Float, a: Rect, tolPx: Float): ScreenLedge? =
@@ -1969,7 +2168,7 @@ class PetService : Service(), DragFrame.Listener {
             Haptics.poke(this)
             SoundFx.poke(this)
             showBubbleText(listOf("哎呀别推我，荡好高呀😆", "再戳我就要手滑掉下去啦！", "呜呼~荡起来了！").random(), 2200L)
-            popups?.toggleActions(petRect(), area(), prefs.eyeEnabled, prefs.quietCompanionActive)
+            popups?.toggleActions(petRect(), area(), prefs.eyeEnabled, prefs.quietCompanionActive, prefs.activityMode)
             return
         }
         val isRepeatTap = now - lastBodyTapAt < 2200L
@@ -1983,7 +2182,7 @@ class PetService : Service(), DragFrame.Listener {
             )
             return
         }
-        popups?.toggleActions(petRect(), area(), prefs.eyeEnabled, prefs.quietCompanionActive)
+        popups?.toggleActions(petRect(), area(), prefs.eyeEnabled, prefs.quietCompanionActive, prefs.activityMode)
     }
 
     fun onPhysicalEvent(kind: String) {
@@ -4913,6 +5112,7 @@ class PetService : Service(), DragFrame.Listener {
         updateLayout()
 
         hangingOnIsland = true
+        islandHungManually = (via == "drag")
         islandMusicMode = musicMode
         islandGrabTarget = null
         islandHangStartAt = SystemClock.uptimeMillis()
@@ -4928,9 +5128,14 @@ class PetService : Service(), DragFrame.Listener {
         val imp = initialImpulse.coerceIn(-2.5f, 2.5f)
         web?.evaluateJavascript("window.nookling&&window.nookling.islandHang&&window.nookling.islandHang($musicMode,$imp)", null)
 
+        val stayForever = shouldNeverAutoDropIsland()
         val line = when (via) {
             "music" -> listOf("放歌啦！我要挂在灵动岛上跟着节拍晃腿 🎵", "音乐胶囊开啦，借我当小音箱听会儿~").random()
-            "drag" -> listOf("一把抓住灵动岛啦！左右歪手机帮我荡秋千~", "挂稳啦！上面凉快又不挡你刷屏✨", "呜呼！这根单杠手感不错😆").random()
+            "drag" -> if (stayForever) {
+                listOf("抓稳灵动岛啦！我一直挂在上面陪你，想让我下来再拎我或连戳两下~", "挂稳啦！我就在上面一直陪着你，绝不挡你刷屏✨").random()
+            } else {
+                listOf("一把抓住灵动岛啦！左右歪手机帮我荡秋千~", "挂稳啦！上面凉快又不挡你刷屏✨", "呜呼！这根单杠手感不错😆").random()
+            }
             else -> listOf("跳上来抓住灵动岛啦！看我荡秋千 🐒", "呜呼！稳稳抓紧灵动岛下沿啦✨").random()
         }
         MemoryStore.get(this).logEvent("island_hang", "双手抓住了手机顶部的灵动岛吊着荡秋千")
@@ -4938,12 +5143,19 @@ class PetService : Service(), DragFrame.Listener {
         showBubbleText(line, 3200L)
 
         main.removeCallbacks(autoDropFromIsland)
-        val hangMs = if (musicMode) 58_000L else Random.nextLong(26_000L, 42_000L)
-        main.postDelayed(autoDropFromIsland, hangMs)
+        if (!stayForever) {
+            val hangMs = when {
+                musicMode -> 58_000L
+                prefs.activityMode == Prefs.ACTIVITY_TOP_BAR -> Random.nextLong(42_000L, 68_000L)
+                else -> Random.nextLong(26_000L, 42_000L)
+            }
+            main.postDelayed(autoDropFromIsland, hangMs)
+        }
     }
 
     private fun onIslandTiredDrop() {
         if (!hangingOnIsland) return
+        if (shouldNeverAutoDropIsland()) return
         if (sentMusicPlaying && prefs.islandMusicHangEnabled && SystemClock.uptimeMillis() - islandHangStartAt < 110_000L) {
             // Still enjoying music -> hang a bit longer!
             main.postDelayed(autoDropFromIsland, 24_000L)
@@ -4956,13 +5168,14 @@ class PetService : Service(), DragFrame.Listener {
         if (!hangingOnIsland) return
         val p = params ?: return
         val a = area()
+        val inTopBar = (prefs.activityMode == Prefs.ACTIVITY_TOP_BAR)
         clearIslandHangState(notifyJs = false)
         web?.evaluateJavascript("window.nookling&&window.nookling.islandDrop&&window.nookling.islandDrop()", null)
         Haptics.gameTap(this)
 
         // Skydiving combo: if user drew an invisible sloped slide below, aim right onto its top entry!
         refreshActiveLedges()
-        val slide = activeLedges.firstOrNull { it.isSlide }
+        val slide = if (inTopBar) null else activeLedges.firstOrNull { it.isSlide }
         var aimedSlide = false
         val dropVx = if (slide != null && reason != "settings") {
             val sDir = slide.slideDir(a)
@@ -4982,6 +5195,8 @@ class PetService : Service(), DragFrame.Listener {
 
         val line = when {
             aimedSlide -> listOf("高空跳水——精准空降滑滑梯咯！", "松手啦！直接滑下去咯呜呼——").random()
+            inTopBar && reason == "tired" -> listOf("换个姿势，去上面跑两步活动活动~", "下来在顶栏逛一会儿~").random()
+            inTopBar && (reason == "poke" || reason == "shake") -> listOf("哎呀抓不稳啦，先站回顶栏喘口气~", "别戳啦手滑啦，我先落顶栏上！").random()
             reason == "shake" -> listOf("抓不住啦——要掉下去啦！", "别晃啦手机要地震了，手滑啦！").random()
             reason == "poke" -> listOf("痒死了手滑松开啦——！", "别戳啦抓不稳啦！").random()
             reason == "tired" -> listOf("胳膊酸啦…接住我呀！", "吊够啦，我跳下来咯~").random()
@@ -4994,7 +5209,7 @@ class PetService : Service(), DragFrame.Listener {
         syncMotionSensor()
 
         // Module 09 · Offer brief catch zone along her fall path; untouched -> she lands steadily on her own feet!
-        if (!aimedSlide && reason != "settings" && !appInFront && screenOn && !sensitiveHidden) {
+        if (!inTopBar && !aimedSlide && reason != "settings" && !appInFront && screenOn && !sensitiveHidden) {
             val catchCenterX = (p.x + p.width / 2 + dropVx * 0.35f).roundToInt()
             val catchY = (p.y + p.height + dp(130)).coerceAtMost(a.bottom - dp(120))
             glassTouch?.openCatchZone(
@@ -5026,6 +5241,7 @@ class PetService : Service(), DragFrame.Listener {
         main.removeCallbacks(autoDropFromIsland)
         val was = hangingOnIsland
         hangingOnIsland = false
+        islandHungManually = false
         islandMusicMode = false
         islandGrabTarget = null
         islandPokeCount = 0
@@ -5067,7 +5283,9 @@ class PetService : Service(), DragFrame.Listener {
         if (petStage == "peek" || petStage == "climbed") petStage = "float"
         val a = area()
         refreshActiveLedges()
-        val drawnLedges = activeLedges.filter { it.id != TYPING_LEDGE_ID }
+        val drawnLedges = activeLedges.filter {
+            !isVirtualLedge(it.id) || (prefs.activityMode == Prefs.ACTIVITY_TOP_BAR && it.id == TOP_RAIL_LEDGE_ID)
+        }
         if (prefs.dragLedgeGuidesEnabled && drawnLedges.isNotEmpty()) {
             ledgeGuide?.show(drawnLedges, a)
         }
@@ -5197,6 +5415,17 @@ class PetService : Service(), DragFrame.Listener {
             popups?.reposition(petRect(), a)
             web?.evaluateJavascript("window.nookling&&window.nookling.onDragEnd($shaken,false)", null)
             rememberSpot(p)
+            if (isVirtualLedge(nearFlat.id)) {
+                if (!(shaken && dragShakeReported) && !prefs.quietCompanionActive) {
+                    val vLine = if (nearFlat.id == TOP_RAIL_LEDGE_ID) {
+                        listOf("放回顶部跑道啦，这里视野超棒✨", "站稳啦~我在上面看着你刷手机").random()
+                    } else {
+                        listOf("站稳啦~", "这里视野不错", "放这儿刚刚好").random()
+                    }
+                    showBubbleText(vLine, 2600L)
+                }
+                return
+            }
             val detail = "主人把你轻轻放到了屏幕中间的一条隐形落脚线上"
             MemoryStore.get(this).logEvent("drag_ledge", detail)
             recordPhysical(detail)
@@ -5237,7 +5466,35 @@ class PetService : Service(), DragFrame.Listener {
             return
         }
 
+        if (drop == HideDropTarget.NONE && activeStage && gentle && !onFloor && prefs.activityMode == Prefs.ACTIVITY_FREE_ROAM) {
+            // In Full-Screen Free Roam mode, gently placing her anywhere lets her perch right there!
+            roamPerchLedge = buildLocalRoamPerch(a, feetX, feetY, wideTop = p.y <= a.top + dp(38))
+            refreshActiveLedges()
+            standingLedge = roamPerchLedge
+            updateLayout()
+            popups?.reposition(petRect(), a)
+            web?.evaluateJavascript("window.nookling&&window.nookling.onDragEnd($shaken,false)", null)
+            val nearLeft = p.x <= a.left + dp(18)
+            val nearRight = p.x + p.width >= a.right - dp(18)
+            if (nearLeft || nearRight) {
+                val side = if (nearLeft) -1 else 1
+                web?.evaluateJavascript("window.nookling&&window.nookling.leanSide&&window.nookling.leanSide($side)", null)
+            }
+            rememberSpot(p)
+            if (!(shaken && dragShakeReported) && !prefs.quietCompanionActive) {
+                showBubbleText(listOf("好呀，我就待在这儿陪你✨", "放这里刚刚好~", "视野真不错！").random(), 2400L)
+            }
+            return
+        }
+
         val willFall = drop == HideDropTarget.NONE && activeStage && (!onFloor || abs(vx) > dp(60) || vy < -dp(200))
+        if (prefs.activityMode == Prefs.ACTIVITY_FREE_ROAM && willFall) {
+            roamPerchLedge = null
+            refreshActiveLedges()
+        }
+        if (prefs.activityMode == Prefs.ACTIVITY_TOP_BAR && drop == HideDropTarget.NONE && p.y > a.top + dp(80)) {
+            lastManualDownDragAt = SystemClock.uptimeMillis()
+        }
         web?.evaluateJavascript("window.nookling&&window.nookling.onDragEnd($shaken,$willFall)", null)
         if (willFall) {
             // A strong deliberate downward throw lets her punch through one thin ledge below her!
@@ -5342,9 +5599,9 @@ class PetService : Service(), DragFrame.Listener {
         queueFrame()
     }
 
-    /** From the page, now and then while she stands about: stroll along her current ledge/floor, or hop to another ledge/slide! */
+    /** From the page, now and then while she stands about: stroll, run along top rail, roam the whole screen, or hop ledges! */
     fun onStrollWish() {
-        if (!prefs.idleWanderEnabled || typing || prefs.quietCompanionActive) return
+        if (!prefs.idleWanderEnabled || typing || prefs.quietCompanionActive || fishingActive) return
         if (petStage != "float" || dragging || falling || sliding || skating || tiltSlideDir != 0 ||
             walking || roaming || perchedOnLedge || slidingRamp != null || hangingOnIsland
         ) return
@@ -5354,13 +5611,24 @@ class PetService : Service(), DragFrame.Listener {
         val a = area()
         refreshActiveLedges()
 
-        // Spontaneous fun: ~14% chance to super-jump straight up and hang from the Dynamic Island!
+        when (prefs.activityMode) {
+            Prefs.ACTIVITY_TOP_BAR -> {
+                if (performTopBarActivity(a, p)) return
+            }
+            Prefs.ACTIVITY_FREE_ROAM -> {
+                if (performFreeRoamStep(a, p)) return
+            }
+            else -> Unit
+        }
+
+        // Classic mode: spontaneous fun ~14% chance to super-jump straight up and hang from the Dynamic Island!
         if (prefs.dynamicIslandEnabled && currentIslandSpec() != null && Random.nextFloat() < 0.14f) {
             if (jumpToDynamicIsland(forMusic = sentMusicPlaying)) return
         }
 
         // If user drew invisible ledges/slides, ~48% of the time hop playfully to another ledge or slide!
-        if (activeLedges.isNotEmpty() && Random.nextFloat() < 0.48f) {
+        val userLedges = activeLedges.filter { !isVirtualLedge(it.id) }
+        if (userLedges.isNotEmpty() && Random.nextFloat() < 0.48f) {
             if (tryHopToAnotherLedge(force = false)) return
         }
 
@@ -5372,6 +5640,15 @@ class PetService : Service(), DragFrame.Listener {
         }
         if (!onCurrentSurface) return
 
+        startHorizontalWalkOnSurface(a, p, curLedge, allowJog = false)
+    }
+
+    private fun startHorizontalWalkOnSurface(
+        a: Rect,
+        p: WindowManager.LayoutParams,
+        curLedge: ScreenLedge?,
+        allowJog: Boolean,
+    ): Boolean {
         val screenMinX = a.left.toFloat()
         val screenMaxX = (a.right - p.width).toFloat().coerceAtLeast(screenMinX)
         val minX = if (curLedge != null) {
@@ -5382,30 +5659,174 @@ class PetService : Service(), DragFrame.Listener {
         } else screenMaxX
         val span = maxX - minX
         if (span < dp(32)) {
-            // Short ledge: sit down and swing her legs instead of walking off!
             if (curLedge != null && Random.nextFloat() < 0.55f) {
                 web?.evaluateJavascript("window.nookling&&window.nookling.sitOnSpot&&window.nookling.sitOnSpot()", null)
             }
-            return
+            return false
         }
         var dir = if (Random.nextBoolean()) 1 else -1
         fun room(d: Int) = if (d > 0) maxX - p.x else p.x - minX
-        if (room(dir) < span * 0.15f) dir = -dir
-        val dist = (span * Random.nextDouble(0.18, 0.55).toFloat()).coerceAtMost(room(dir))
-        if (dist < dp(20)) return
+        if (room(dir) < span * 0.16f) dir = -dir
+        val isJog = allowJog && room(dir) >= dp(64) && Random.nextFloat() < 0.55f
+        val distFrac = if (isJog) Random.nextDouble(0.35, 0.78).toFloat() else Random.nextDouble(0.18, 0.55).toFloat()
+        val dist = (span * distFrac).coerceAtMost(room(dir))
+        if (dist < dp(20)) return false
+
         bodyX = p.x.toFloat()
         bodyY = p.y.toFloat()
         walkDir = dir
         walkMinX = minX
         walkMaxX = maxX
         walkTargetX = (bodyX + dir * dist).coerceIn(minX, maxX)
-        // Her walk clip covers about 0.85 m a second; the window is about 1.14 times her 1.45 m high.
-        walkSpeed = p.height * 0.85f / (1.45f * 1.14f)
-        walkDelay = 0.28f // she turns before she sets off
+        val pace = if (isJog) 1.54f else 1.0f
+        // Her walk clip covers about 0.85 m a second; jogging scales stride smoothly to match mixer.timeScale.
+        walkSpeed = p.height * (0.85f * pace) / (1.45f * 1.14f)
+        walkDelay = if (isJog) 0.16f else 0.28f
         walking = true
         popups?.hideActions()
-        web?.evaluateJavascript("window.nookling&&window.nookling.walk&&window.nookling.walk($dir)", null)
+        web?.evaluateJavascript("window.nookling&&window.nookling.walk&&window.nookling.walk($dir,$pace)", null)
         queueFrame()
+        return true
+    }
+
+    /** Top Bar Resident Mode: runs, strolls, sits, or hangs right beneath the status bar / Dynamic Island! */
+    private fun performTopBarActivity(a: Rect, p: WindowManager.LayoutParams): Boolean {
+        val rail = activeLedges.firstOrNull { it.id == TOP_RAIL_LEDGE_ID } ?: return false
+        val feetY = p.y + p.height * FOOT_Y_FRAC
+        val onTopRail = standingLedge?.id == TOP_RAIL_LEDGE_ID ||
+            abs(feetY - rail.surfaceYAt(p.x + p.width * 0.5f, a)) <= dp(16)
+
+        if (!onTopRail) {
+            // Respect a recent manual downward drag for ~22s before hopping back up to her top track
+            if (SystemClock.uptimeMillis() - lastManualDownDragAt > 22_000L) {
+                return hopOntoTopRail(say = false)
+            }
+            return false
+        }
+        standingLedge = rail
+
+        // 18% chance to grab & swing on the Dynamic Island right above the top rail
+        if (prefs.dynamicIslandEnabled && currentIslandSpec() != null && Random.nextFloat() < 0.18f) {
+            if (jumpToDynamicIsland(forMusic = sentMusicPlaying)) return true
+        }
+
+        // 16% chance to take a cute breather right on the top edge (sit dangling legs or lean at corner)
+        if (Random.nextFloat() < 0.16f) {
+            val nearLeft = p.x <= a.left + dp(20)
+            val nearRight = p.x + p.width >= a.right - dp(20)
+            if ((nearLeft || nearRight) && Random.nextFloat() < 0.5f) {
+                val side = if (nearLeft) -1 else 1
+                web?.evaluateJavascript("window.nookling&&window.nookling.leanSide&&window.nookling.leanSide($side)", null)
+            } else {
+                web?.evaluateJavascript("window.nookling&&window.nookling.sitOnSpot&&window.nookling.sitOnSpot()", null)
+            }
+            return true
+        }
+
+        return startHorizontalWalkOnSurface(a, p, rail, allowJog = true)
+    }
+
+    /** Full-Screen Free Roam Mode: freely walks, jogs, hops, and perches across all 4 screen edges without drawn ledges! */
+    private fun performFreeRoamStep(a: Rect, p: WindowManager.LayoutParams): Boolean {
+        val userLedges = activeLedges.filter { !isVirtualLedge(it.id) }
+        if (userLedges.isNotEmpty() && Random.nextFloat() < 0.24f) {
+            if (tryHopToAnotherLedge(force = false)) return true
+        }
+        if (prefs.dynamicIslandEnabled && currentIslandSpec() != null && Random.nextFloat() < 0.13f) {
+            if (jumpToDynamicIsland(forMusic = sentMusicPlaying)) return true
+        }
+        // If already on a wide top rail perch, ~45% chance to run along the top before heading elsewhere!
+        val cur = standingLedge
+        if (cur != null && cur.id == ROAM_PERCH_LEDGE_ID && (cur.x2 - cur.x1) >= 0.65f && Random.nextFloat() < 0.45f) {
+            if (startHorizontalWalkOnSurface(a, p, cur, allowJog = true)) return true
+        }
+
+        val minWinX = a.left
+        val maxWinX = (a.right - p.width).coerceAtLeast(minWinX)
+        val floor = floorY(p)
+        val topWinY = (a.top + dp(4)).coerceIn(a.top, floor)
+        val curCx = p.x + p.width * 0.5f
+        val curCy = p.y + p.height * 0.5f
+        val minTravel = hypot(a.width().toFloat(), a.height().toFloat()) * 0.18f
+
+        var targetX = p.x
+        var targetY = floor
+        var leanSide = 0
+        var wideTop = false
+        var goFloor = false
+
+        // Try up to 4 rolls so she genuinely travels to a fresh zone instead of twitching in place
+        for (attempt in 0 until 4) {
+            val roll = Random.nextFloat()
+            when {
+                roll < 0.26f -> {
+                    // Zone A: Top rail strip (high visibility, never covers middle text)
+                    wideTop = true
+                    goFloor = false
+                    leanSide = 0
+                    val xFrac = Random.nextDouble(0.06, 0.94).toFloat()
+                    targetX = (minWinX + (maxWinX - minWinX) * xFrac).roundToInt().coerceIn(minWinX, maxWinX)
+                    targetY = topWinY
+                }
+                roll < 0.68f -> {
+                    // Zone B: Left or right screen border perch (mid-upper to mid-lower, avoiding top-left back button)
+                    wideTop = false
+                    goFloor = false
+                    val onLeft = Random.nextBoolean()
+                    leanSide = if (onLeft) -1 else 1
+                    targetX = if (onLeft) minWinX + dp(2) else (maxWinX - dp(2)).coerceAtLeast(minWinX)
+                    val yMin = if (onLeft) 0.24 else 0.16
+                    val yFrac = Random.nextDouble(yMin, 0.72).toFloat()
+                    targetY = (topWinY + (floor - topWinY) * yFrac).roundToInt().coerceIn(topWinY, floor - dp(24))
+                }
+                roll < 0.84f -> {
+                    // Zone C: Safe non-center corner perch (avoids parking dead-center over reading content)
+                    wideTop = false
+                    goFloor = false
+                    val onLeft = Random.nextBoolean()
+                    leanSide = if (onLeft) -1 else 1
+                    val xFrac = if (onLeft) Random.nextDouble(0.02, 0.16).toFloat() else Random.nextDouble(0.84, 0.98).toFloat()
+                    val yFrac = Random.nextDouble(0.20, 0.76).toFloat()
+                    targetX = (minWinX + (maxWinX - minWinX) * xFrac).roundToInt().coerceIn(minWinX, maxWinX)
+                    targetY = (topWinY + (floor - topWinY) * yFrac).roundToInt().coerceIn(topWinY, floor - dp(24))
+                }
+                else -> {
+                    // Zone D: Bottom floor stroll
+                    wideTop = false
+                    goFloor = true
+                    leanSide = 0
+                    val xFrac = Random.nextDouble(0.06, 0.94).toFloat()
+                    targetX = (minWinX + (maxWinX - minWinX) * xFrac).roundToInt().coerceIn(minWinX, maxWinX)
+                    targetY = floor
+                }
+            }
+            val dist = hypot((targetX + p.width * 0.5f) - curCx, (targetY + p.height * 0.5f) - curCy)
+            if (dist >= minTravel || attempt == 3) break
+        }
+
+        val targetFeetX = targetX + p.width * 0.5f
+        val targetFeetY = targetY + p.height * FOOT_Y_FRAC
+        val useLeap = Random.nextFloat() < 0.46f
+        if (useLeap) {
+            roamPerchLedge = if (goFloor) null else buildLocalRoamPerch(a, targetFeetX, targetFeetY, wideTop = wideTop)
+            roamLeanSide = leanSide
+            refreshActiveLedges()
+            leapTo(targetFeetX, targetFeetY)
+        } else {
+            roamPerchLedge = if (goFloor) null else buildLocalRoamPerch(a, targetFeetX, targetFeetY, wideTop = wideTop)
+            roamLeanSide = leanSide
+            val pace = if (Random.nextFloat() < 0.50f) 1.48f else 1.05f
+            startRoamTo(
+                targetX = targetX,
+                targetY = targetY,
+                action = "free_roam",
+                pointSide = leanSide,
+                say = "",
+                appPkg = lastSeenAppPkg,
+                pace = pace,
+            )
+        }
+        return true
     }
 
     /**
@@ -5418,15 +5839,16 @@ class PetService : Service(), DragFrame.Listener {
         val p = params ?: return false
         val a = area()
         refreshActiveLedges()
-        if (activeLedges.isEmpty()) return false
+        val userLedges = activeLedges.filter { !isVirtualLedge(it.id) }
+        if (userLedges.isEmpty()) return false
 
-        val others = activeLedges.filter { it.id != standingLedge?.id }
+        val others = userLedges.filter { it.id != standingLedge?.id }
         val slides = others.filter { it.isSlide }
         val targetLedge: ScreenLedge? = when {
             slides.isNotEmpty() && Random.nextFloat() < 0.55f -> slides.random()
             others.isNotEmpty() -> others.random()
-            standingLedge != null -> null // jump back down to the bottom floor
-            else -> activeLedges.random()
+            standingLedge != null && !isVirtualLedge(standingLedge?.id) -> null // jump back down to the bottom floor
+            else -> userLedges.random()
         }
 
         val (targetFeetX, targetFeetY) = if (targetLedge == null) {
@@ -5523,60 +5945,115 @@ class PetService : Service(), DragFrame.Listener {
 
         val feetY = p.y + p.height * FOOT_Y_FRAC
         val onTypingLedge = standingLedge?.id == TYPING_LEDGE_ID
-        if (feetY <= clearY) {
-            if (onTypingLedge && !typingSat && !sliding && !skating) {
+        val dodgeMode = prefs.typingDodgeMode
+
+        if (onTypingLedge) {
+            if (!typingSat && !sliding && !skating) {
                 typingSat = true
                 // Bubbles stay up for seconds, and up here this one would cover the app's back button.
                 if (SystemClock.uptimeMillis() - lastTypingSayAt < 3000L) popups?.hideSpeech()
-                web?.evaluateJavascript("window.nookling&&window.nookling.sitOnSpot&&window.nookling.sitOnSpot()", null)
+                if (typingLeanSide != 0) {
+                    web?.evaluateJavascript("window.nookling&&window.nookling.leanSide&&window.nookling.leanSide($typingLeanSide)", null)
+                } else {
+                    web?.evaluateJavascript("window.nookling&&window.nookling.sitOnSpot&&window.nookling.sitOnSpot()", null)
+                }
             }
             return
         }
 
-        // Below the app's title bar if there is room, right under the status bar if not.
+        // In default top-corner mode, if she is already comfortably above the keyboard + input bar, stay put!
+        if (dodgeMode == Prefs.TYPING_TOP_CORNER && feetY <= clearY) {
+            return
+        }
+
+        val clearYf = clearY.toFloat()
         val feetIfHigh = a.top + dp(52) + p.height * FOOT_Y_FRAC
         val feetIfTop = a.top + dp(4) + p.height * FOOT_Y_FRAC
-        val ledgeY = when {
-            feetIfHigh <= clearY -> feetIfHigh
-            feetIfTop <= clearY -> feetIfTop
-            else -> { // landscape, or a tall keyboard: no room for her at all
-                if (quickReply?.isOpen == true) return // leaving would close what the owner is writing to her
-                typingTucked = true
-                currentEdge = if (petRect().centerX() < a.centerX()) Prefs.EDGE_LEFT else Prefs.EDGE_RIGHT
-                startRetreat()
-                return
+        val minSafeFeetY = a.top + dp(4) + p.height * FOOT_Y_FRAC
+        var chosenLeanSide = 0
+        val ledgeY: Float = when (dodgeMode) {
+            Prefs.TYPING_KEYBOARD_DESK -> {
+                // Sit cleanly on the corner just above the keyboard & input bar like a little desk!
+                val deskY = (fullDisplayBounds().bottom - keyboardPx - dp(60)).toFloat()
+                if (deskY >= minSafeFeetY) deskY else -1f
+            }
+            Prefs.TYPING_SIDE_LEAN -> {
+                // Lean gently against the left/right screen edge midway between title bar and keyboard.
+                if (clearYf >= minSafeFeetY) {
+                    val midY = ((feetIfHigh.coerceAtMost(clearYf)) * 0.45f + clearYf * 0.55f)
+                        .coerceIn(minSafeFeetY, clearYf)
+                    midY
+                } else -1f
+            }
+            else -> when {
+                feetIfHigh <= clearYf -> feetIfHigh
+                feetIfTop <= clearYf -> feetIfTop
+                else -> -1f
             }
         }
-        if (!onTypingLedge) {
-            typingHome = p.x to p.y
-            typingHomeSeatPkg = activeSeatPkg.takeIf { it.isNotBlank() || SeatStore.findGlobal(prefs) != null }
+        if (ledgeY < 0f) {
+            // landscape, or a tall keyboard: no room for her at all
+            if (quickReply?.isOpen == true) return // leaving would close what the owner is writing to her
+            typingTucked = true
+            currentEdge = if (petRect().centerX() < a.centerX()) Prefs.EDGE_LEFT else Prefs.EDGE_RIGHT
+            startRetreat()
+            return
         }
-        val left = petRect().centerX() < a.centerX()
+        typingHome = p.x to p.y
+        typingHomeSeatPkg = activeSeatPkg.takeIf { it.isNotBlank() || SeatStore.findGlobal(prefs) != null }
+        typingRoamPerchBackup = roamPerchLedge
+
+        // For keyboard desk mode, default toward left corner when centered so we never cover the Send button!
+        val left = if (dodgeMode == Prefs.TYPING_KEYBOARD_DESK) {
+            petRect().centerX() <= a.centerX() + dp(24)
+        } else {
+            petRect().centerX() < a.centerX()
+        }
+        if (dodgeMode == Prefs.TYPING_SIDE_LEAN) {
+            chosenLeanSide = if (left) -1 else 1
+        }
         val x0 = if (left) a.left.toFloat() else a.right - p.width * 0.8f
-        fun fx(x: Float) = (x - a.left) / a.width()
-        val y = (ledgeY - a.top) / a.height()
+        fun fx(x: Float) = (x - a.left) / a.width().coerceAtLeast(1).toFloat()
+        val y = ((ledgeY - a.top) / a.height().coerceAtLeast(1).toFloat()).coerceIn(0.04f, 0.96f)
         typingLedge = ScreenLedge(TYPING_LEDGE_ID, fx(x0), y, fx(x0 + p.width * 0.8f), y)
+        typingLeanSide = chosenLeanSide
         typingSat = false
         refreshActiveLedges(lastSeenAppPkg)
-        leapTo(if (left) a.left + p.width * 0.5f else a.right - p.width * 0.5f, ledgeY)
+        val targetFeetX = if (left) a.left + p.width * 0.5f else a.right - p.width * 0.5f
+        leapTo(targetFeetX, ledgeY)
         val now = SystemClock.uptimeMillis()
         if (!prefs.quietCompanionActive && quickReply?.isOpen != true && (lastTypingSayAt == 0L || now - lastTypingSayAt > 10 * 60_000L)) {
             lastTypingSayAt = now
-            showBubbleText(listOf("你打字，我让让~", "让一让，别挡着你打字", "我去上面坐会儿~").random(), 1800L)
+            val msg = when (dodgeMode) {
+                Prefs.TYPING_KEYBOARD_DESK -> listOf("我坐键盘边角陪你打字~", "靠在输入框边上看你敲字✨", "不挡着你，我就坐这儿~").random()
+                Prefs.TYPING_SIDE_LEAN -> listOf("我靠边边看你打字~", "贴着屏幕边让出位置咯✨", "靠墙等你打完字~").random()
+                else -> listOf("你打字，我让让~", "让一让，别挡着你打字", "我去上面坐会儿~").random()
+            }
+            showBubbleText(msg, 1800L)
         }
     }
 
-    /** The keyboard has gone: back to where she was (or back to her Favorite Seat cleanly!). */
+    /** The keyboard has gone: back to where she was (or back to her Favorite Seat / Top Rail cleanly!). */
     private fun onTypingOver() {
         main.removeCallbacks(typingOver)
         main.removeCallbacks(typingGuard)
         val home = typingHome
         val savedSeatPkg = typingHomeSeatPkg
+        val savedRoamPerch = typingRoamPerchBackup
         val onTypingLedge = standingLedge?.id == TYPING_LEDGE_ID
+        val wasLeaning = typingLeanSide != 0
         typingHome = null
         typingHomeSeatPkg = null
+        typingRoamPerchBackup = null
+        typingLeanSide = 0
+        if (wasLeaning) {
+            web?.evaluateJavascript("window.nookling&&window.nookling.clearSideLean&&window.nookling.clearSideLean()", null)
+        }
         if (typingLedge != null) {
             typingLedge = null
+            if (prefs.activityMode == Prefs.ACTIVITY_FREE_ROAM && savedRoamPerch != null) {
+                roamPerchLedge = savedRoamPerch
+            }
             refreshActiveLedges(lastSeenAppPkg)
         }
         if (typingTucked) {
@@ -5608,6 +6085,9 @@ class PetService : Service(), DragFrame.Listener {
             )
             return
         }
+        if (prefs.activityMode == Prefs.ACTIVITY_TOP_BAR) {
+            if (hopOntoTopRail(say = false)) return
+        }
         leapTo(
             (home?.first ?: p.x) + p.width * 0.5f,
             (home?.second ?: floorY(p)) + p.height * FOOT_Y_FRAC,
@@ -5619,7 +6099,7 @@ class PetService : Service(), DragFrame.Listener {
         if (typingLedge == null) prefs.spot = p.x to p.y
     }
 
-    /** Smoothly walks her across 2D screen coordinates to sit on a chat box or point at a message/post! */
+    /** Smoothly walks or jogs her across 2D screen coordinates to sit, point, or roam freely! */
     private fun startRoamTo(
         targetX: Int,
         targetY: Int,
@@ -5627,6 +6107,7 @@ class PetService : Service(), DragFrame.Listener {
         pointSide: Int,
         say: String,
         appPkg: String,
+        pace: Float = 1.0f,
     ) {
         val p = params ?: return
         stopBody()
@@ -5652,10 +6133,10 @@ class PetService : Service(), DragFrame.Listener {
             return
         }
         val dir = if (dx >= 0f) 1 else -1
-        roamSpeed = (p.height * 1.45f).coerceAtLeast(dp(180).toFloat())
+        roamSpeed = (p.height * 1.45f * pace).coerceAtLeast(dp(180).toFloat())
         roaming = true
         popups?.hideActions()
-        web?.evaluateJavascript("window.nookling&&window.nookling.walk&&window.nookling.walk($dir)", null)
+        web?.evaluateJavascript("window.nookling&&window.nookling.walk&&window.nookling.walk($dir,$pace)", null)
         queueFrame()
     }
 
@@ -5669,6 +6150,32 @@ class PetService : Service(), DragFrame.Listener {
         roamSay = ""
 
         val offFloor = p.y < floorY(p) - dp(10)
+        if (action == "free_roam") {
+            perchedOnLedge = false
+            val a = area()
+            if (offFloor) {
+                if (roamPerchLedge == null) {
+                    roamPerchLedge = buildLocalRoamPerch(a, p.x + p.width * 0.5f, p.y + p.height * FOOT_Y_FRAC, wideTop = p.y <= a.top + dp(38))
+                }
+                refreshActiveLedges()
+                standingLedge = roamPerchLedge
+            } else {
+                roamPerchLedge = null
+                refreshActiveLedges()
+                standingLedge = null
+            }
+            when {
+                side != 0 && Random.nextFloat() < 0.55f ->
+                    web?.evaluateJavascript("window.nookling&&window.nookling.leanSide&&window.nookling.leanSide($side)", null)
+                offFloor && Random.nextFloat() < 0.48f ->
+                    web?.evaluateJavascript("window.nookling&&window.nookling.sitOnSpot&&window.nookling.sitOnSpot()", null)
+                else ->
+                    web?.evaluateJavascript("window.nookling&&window.nookling.walkEnd&&window.nookling.walkEnd()", null)
+            }
+            rememberSpot(p)
+            return
+        }
+
         perchedOnLedge = (action == "sit_on") || offFloor
 
         when (action) {
@@ -5834,7 +6341,13 @@ class PetService : Service(), DragFrame.Listener {
                     return
                 }
             } else if (bodyY < top) {
-                bodyY = top; bodyVy = 0f // bonk
+                val ceilTop = if (prefs.activityMode == Prefs.ACTIVITY_TOP_BAR || prefs.activityMode == Prefs.ACTIVITY_FREE_ROAM) {
+                    (top - dp(14)).coerceAtLeast(fullDisplayBounds().top.toFloat())
+                } else top
+                if (bodyY < ceilTop) {
+                    bodyY = ceilTop
+                    bodyVy = 0f // bonk
+                }
             }
 
             // One-way platform & slide collision (only catches while descending: bodyVy >= 0!)
@@ -5876,7 +6389,23 @@ class PetService : Service(), DragFrame.Listener {
                     } else {
                         bodyVy = 0f
                         falling = false
-                        sliding = abs(bodyVx) > dp(40)
+                        val stickyVirtual = (hitLedge.id == ROAM_PERCH_LEDGE_ID || hitLedge.id == TYPING_LEDGE_ID)
+                        sliding = !stickyVirtual && abs(bodyVx) > dp(40)
+                        if (stickyVirtual) bodyVx = 0f
+                        if (hitLedge.id == ROAM_PERCH_LEDGE_ID) {
+                            val lean = roamLeanSide
+                            roamLeanSide = 0
+                            main.postDelayed({
+                                if (petStage == "float" && !dragging && !falling && !walking && !roaming && standingLedge?.id == ROAM_PERCH_LEDGE_ID) {
+                                    when {
+                                        lean != 0 && Random.nextFloat() < 0.55f ->
+                                            web?.evaluateJavascript("window.nookling&&window.nookling.leanSide&&window.nookling.leanSide($lean)", null)
+                                        Random.nextFloat() < 0.45f ->
+                                            web?.evaluateJavascript("window.nookling&&window.nookling.sitOnSpot&&window.nookling.sitOnSpot()", null)
+                                    }
+                                }
+                            }, 280L)
+                        }
                     }
                 }
             } else if (bodyY >= floor) {
